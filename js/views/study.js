@@ -9,7 +9,7 @@ import { openFocus } from './focus.js';
 import { secTitle, itemCard } from './components.js';
 import { ITEM_ICON_CHOICES, TINT_KEYS, tintHex } from '../icons.js';
 
-import { EXAM_KINDS, examView, examsBetween, examCard, openExam, openExamEdit, openShareExams, editPdf } from './exams.js';
+import { EXAM_KINDS, examView, examsBetween, examCard, openExam, openExamEdit, openShareExams, editPdf, lectureFiles } from './exams.js';
 export { EXAM_KINDS, examsBetween, openExam, openExamEdit, openShareExams };
 const subjectById = (id) => store.state.subjects.find((x) => x.id === id);
 
@@ -131,10 +131,13 @@ function openLecture(sid, lid) {
         h('div', { class: 'mastery-grid' }, MASTERY_STEPS.map((st) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String((l.mastery || 0) === st.v), onclick: () => { if (st.v > (l.mastery || 0)) studyUnit('subject', sid, lid, { mastery: st.v, day: today }); else set({ mastery: st.v, done: st.v >= 100 }); render(); } }, `${st.v}% ${st.label}`))),
         h('label', { class: 'field', style: { marginTop: '12px' } }, h('span', { class: 'field-label' }, 'ملاحظات المحاضرة'), h('textarea', { rows: 3, onchange: (e) => set({ notes: e.target.value }) }, l.notes || '')),
         // PDF المحاضرة: من الهاتف (بينرفع على درايفك) أو رابط جاهز
-        h('button', { type: 'button', class: 'pdf-pick', style: { marginTop: '12px' }, onclick: () => editPdf(sid, lid, render) },
-          h('span', { class: 'pp-ic' }, icon('file-pdf', 20)),
-          h('span', null, h('b', null, l.pdf ? 'ملف PDF محطوط' : 'أضف PDF المحاضرة'), h('small', null, l.pdf ? 'اضغط لتفتحه أو تبدّله' : 'من هاتفك أو رابط — بيطلع لرفقاتك بالمشاركة')),
-          l.pdf ? h('span', { class: 'pill good' }, icon('check', 10), 'موجود') : icon('chevL', 13)),
+        (() => {
+          const fs = lectureFiles(l);
+          return h('button', { type: 'button', class: 'pdf-pick', style: { marginTop: '12px' }, onclick: () => editPdf(sid, lid, render) },
+            h('span', { class: 'pp-ic' }, icon('file-pdf', 20)),
+            h('span', null, h('b', null, fs.length ? 'ملفات المحاضرة' : 'أضف ملف المحاضرة'), h('small', null, fs.length ? fs.map((f) => f.name).join(' · ') : 'ملف الدكتور، تفريغ، ملخّص… من هاتفك أو رابط')),
+            fs.length ? h('span', { class: 'pill good' }, icon('check', 10), countText(fs.length, ['ملف واحد', 'ملفين', 'ملفات', 'ملف'])) : icon('chevL', 13));
+        })(),
         h('div', { class: 'two' },
           h('button', { type: 'button', class: 'btn', onclick: () => { close(); setTimeout(() => startLecture(s, l, today), 250); } }, icon('play', 16), 'ابدأ دراسة'),
           h('button', { type: 'button', class: 'btn secondary', onclick: () => { addTask({ title: `${s.name}: ${l.title}`, date: today, tag: 'study', link: { kind: 'lecture', itemId: sid, unitId: lid, image: l.image || s.image || null } }); toast('انضافت لمهام اليوم'); } }, icon('plus', 16), 'لمهام اليوم')),

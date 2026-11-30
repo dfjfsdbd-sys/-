@@ -1,6 +1,6 @@
 // المذاكرات والامتحانات: البطاقة، صفحة المذاكرة (غلاف بصورة المادة، المعلومات، المحاضرات بصورها وروابط PDF)،
 // نافذة الإضافة، والمشاركة مع رفقاتك (رابط تفاعلي، صورة، أو ملف) — بلا جاهزيتك ولا تقدّمك.
-import { h, icon, ring, bar, fill, openSheet, toast, haptic, openDatePicker, openTimePicker, confirmSheet, toggleRow } from '../ui.js';
+import { h, icon, ring, bar, fill, openSheet, toast, haptic, openDatePicker, openTimePicker, confirmSheet, toggleRow, openActions } from '../ui.js';
 import { store, uid } from '../store.js';
 import { logicalToday } from '../prayer.js';
 import { addDays, shortDate, daysBetween, parseISO, MONTHS, WEEKDAYS, time12, daysText, countText, inDaysText } from '../dates.js';
@@ -60,15 +60,102 @@ function thumb(l, i, c, s) {
   return h('span', { class: `xl-th${src ? ' img' : ''}`, style: { '--c': c } }, src ? h('img', { src, alt: '', loading: 'lazy' }) : h('b', { class: 'num' }, String(i + 1)));
 }
 function openPdf(url) { try { window.open(url, '_blank', 'noopener'); } catch { /* */ } }
-// PDF المحاضرة: يا بتختار الملف من هاتفك (بينرفع على درايفك وبينحط رابطه لحاله)، يا بتلصق رابط عندك
-export function editPdf(sid, lid, after) {
+
+/* ---------- ملفات المحاضرة ----------
+   كل محاضرة إلها قد ما بدّك ملفات بأسمائها (ملف الدكتور، تفريغ المحاضرة مع الشرائح، ملخّص…).
+   الأول هو الأساسي: بيفتح بضغطة «PDF»، والباقي بيطلعوا بالقائمة — عندك وعند رفقاتك.
+   (l.pdf بيضل = رابط الأساسي، للنسخ القديمة) */
+export const DOCTOR_FILE = 'ملف الدكتور';
+const FILE_NAMES = [DOCTOR_FILE, 'تفريغ المحاضرة مع الشرائح', 'ملخّص', 'أسئلة دورات'];
+export function lectureFiles(l) {
+  if (Array.isArray(l?.files) && l.files.length) return l.files;
+  return l?.pdf ? [{ id: 'legacy', name: DOCTOR_FILE, url: l.pdf }] : [];
+}
+// الملفات اللي بيشوفها رفقاتك (الأساسي أولاً)
+export const sharedFiles = (l) => lectureFiles(l).filter((f) => !f.hidden && /^https?:\/\//i.test(f.url || ''));
+const lectureOf = (st, sid, lid) => st.subjects.find((y) => y.id === sid)?.lectures.find((z) => z.id === lid);
+function setFiles(sid, lid, fn) {
+  store.update((st) => {
+    const x = lectureOf(st, sid, lid);
+    if (!x) return;
+    const files = fn(lectureFiles(x).map((f) => ({ ...f, id: f.id === 'legacy' ? uid('lf') : f.id })));
+    x.files = files;
+    x.pdf = files[0]?.url || null;
+  });
+}
+const filesWord = (n) => countText(n, ['ملف واحد', 'ملفين', 'ملفات', 'ملف']);
+const hostOf = (u) => { try { const hst = new URL(u).hostname.replace(/^www\./, ''); return /drive\.google|docs\.google/.test(hst) ? 'على درايف' : hst; } catch { return 'رابط'; } };
+
+// قائمة ملفات المحاضرة
+export function openLectureFiles(sid, lid, after) {
+  let unsub = null;
+  openSheet(null, (body, close) => {
+    function render() {
+      const s = subjectById(sid);
+      const l = s?.lectures.find((x) => x.id === lid);
+      if (!l) { close(); return; }
+      const files = lectureFiles(l);
+      fill(body, [
+        h('div', { class: 'am-title' },
+          h('h3', null, icon('file-pdf', 14), `ملفات «${l.title}»`, h('button', { type: 'button', class: 'am-x', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 16))),
+          h('small', null, files.length ? `${filesWord(files.length)} — الأول هو الأساسي، بيفتح بضغطة «PDF»` : 'حط ملف الدكتور، وأي ملف تاني بدّك (تفريغ، ملخّص…)')),
+        h('div', { class: 'lf-list' }, files.map((f, i) => h('div', { class: `lf-row${i === 0 ? ' main' : ''}${f.hidden ? ' off' : ''}` },
+          h('span', { class: 'lf-ic' }, icon(i === 0 ? 'file-pdf' : 'file-lines', 16)),
+          h('span', { class: 'lf-in' },
+            h('b', null, f.name || 'ملف', i === 0 ? h('em', { class: 'lf-main' }, 'الأساسي') : null),
+            h('small', null, [hostOf(f.url), f.hidden ? 'مخفي عن رفقاتك' : null].filter(Boolean).join(' · '))),
+          h('button', { type: 'button', class: 'lf-b', 'aria-label': 'افتح', onclick: () => openPdf(f.url) }, icon('eye', 13)),
+          h('button', { type: 'button', class: 'lf-b', 'aria-label': 'خيارات', onclick: () => fileMenu(f, i) }, icon('ellipsis', 13))))),
+        h('button', { type: 'button', class: 'lf-add', onclick: () => openAddFile(sid, lid, { suggest: files.length ? null : DOCTOR_FILE }) }, icon('plus', 14), files.length ? 'أضف ملف' : 'أضف ملف الدكتور'),
+      ]);
+    }
+    function fileMenu(f, i) {
+      openActions(f.name || 'الملف', [
+        { icon: 'pen', label: 'غيّر الاسم', run: () => renameFile(f) },
+        i > 0 ? { icon: 'star', label: 'خلّيه الأساسي', sub: 'بيفتح بضغطة «PDF»', run: () => setFiles(sid, lid, (fs) => { const k = fs.findIndex((x) => x.id === f.id); const [m] = fs.splice(k, 1); return [m, ...fs]; }) } : null,
+        { icon: 'arrows-rotate', label: 'بدّل الملف', run: () => openAddFile(sid, lid, { replace: f }) },
+        { icon: f.hidden ? 'eye' : 'eye-slash', label: f.hidden ? 'ورجيه لرفقاتي' : 'خبّيه عن رفقاتي', sub: f.hidden ? null : 'بيضل عندك، بس ما بيطلع بالمشاركة', run: () => setFiles(sid, lid, (fs) => fs.map((x) => (x.id === f.id ? { ...x, hidden: !x.hidden } : x))) },
+        { icon: 'trash', label: 'احذف من المحاضرة', danger: true, sub: 'الملف بيضل بدرايفك', run: () => setFiles(sid, lid, (fs) => fs.filter((x) => x.id !== f.id)) },
+      ]);
+    }
+    function renameFile(f) {
+      openSheet('اسم الملف', (bd, cl) => {
+        const inp = h('input', { type: 'text', value: f.name || '', 'data-autofocus': true });
+        fill(bd, [inp,
+          h('div', { class: 'chips', style: { marginTop: '8px' } }, FILE_NAMES.map((nm) => h('button', { type: 'button', class: 'chip small', onclick: () => { inp.value = nm; } }, nm))),
+          h('button', { type: 'button', class: 'btn block', style: { marginTop: '12px' }, onclick: () => { const v = inp.value.trim(); if (!v) return; setFiles(sid, lid, (fs) => fs.map((x) => (x.id === f.id ? { ...x, name: v } : x))); cl(); } }, icon('check', 15), 'احفظ')]);
+      });
+    }
+    render();
+    unsub = store.subscribe(() => { if (document.contains(body)) render(); });
+  }, { onClose: () => { unsub?.(); after?.(); } });
+}
+// كان اسمها editPdf — بتفتح قائمة الملفات
+export const editPdf = openLectureFiles;
+// زر الملفات جنب المحاضرة: «PDF» بيفتح الأساسي، و«+2» (أو +) بيفتح القائمة
+function filesBtn(s, l, after) {
+  const fs = lectureFiles(l);
+  if (!fs.length) return h('button', { type: 'button', class: 'xl-pdf add', 'aria-label': 'أضف ملف', onclick: () => openLectureFiles(s.id, l.id, after) }, icon('plus', 10), h('small', null, 'ملف'));
+  return h('span', { class: 'xl-files' },
+    h('button', { type: 'button', class: 'xl-pdf', 'aria-label': `افتح ${fs[0].name}`, onclick: () => openPdf(fs[0].url) }, icon('file-pdf', 12), h('small', null, 'PDF')),
+    h('button', { type: 'button', class: 'xl-more', 'aria-label': 'كل ملفات المحاضرة', onclick: () => openLectureFiles(s.id, l.id, after) }, fs.length > 1 ? h('span', { class: 'num', dir: 'ltr' }, `+${fs.length - 1}`) : icon('plus', 10)));
+}
+
+// إضافة ملف (أو تبديل ملف): من الهاتف (بينرفع على درايفك وبينحط رابطه لحاله) أو رابط جاهز
+function openAddFile(sid, lid, { replace = null, suggest = null } = {}) {
   const l = subjectById(sid)?.lectures.find((x) => x.id === lid);
   if (!l) return;
   const s = subjectById(sid);
   if (navigator.onLine) prepareDrive().catch(() => {});
-  openSheet('PDF المحاضرة', (body, close) => {
-    const inp = h('input', { type: 'url', dir: 'ltr', value: l.pdf || '', placeholder: 'https://drive.google.com/…' });
-    const savePdf = (v) => store.update((st) => { const x = st.subjects.find((y) => y.id === sid)?.lectures.find((z) => z.id === lid); if (x) x.pdf = v || null; });
+  let name = replace?.name || suggest || (lectureFiles(l).length ? '' : DOCTOR_FILE);
+  openSheet(replace ? 'بدّل الملف' : 'أضف ملف', (body, close) => {
+    const nameInp = h('input', { type: 'text', value: name, placeholder: 'اسم الملف — متل: تفريغ المحاضرة مع الشرائح', oninput: (e) => { name = e.target.value; } });
+    const inp = h('input', { type: 'url', dir: 'ltr', value: '', placeholder: 'https://drive.google.com/…' });
+    const savePdf = (url) => {
+      const nm = (name || '').trim() || (lectureFiles(l).length ? 'ملف' : DOCTOR_FILE);
+      if (replace) setFiles(sid, lid, (fs) => fs.map((x) => (x.id === replace.id ? { ...x, url, name: nm } : x)));
+      else setFiles(sid, lid, (fs) => [...fs, { id: uid('lf'), name: nm, url }]);
+    };
     let busy = null; // نسبة الرفع
     const fileInp = h('input', { type: 'file', accept: 'application/pdf,.pdf', style: { display: 'none' }, onchange: async () => {
       const f = fileInp.files?.[0];
@@ -77,10 +164,10 @@ export function editPdf(sid, lid, after) {
       if (!/pdf$/i.test(f.type || f.name)) { toast('اختار ملف PDF.', { kind: 'warn' }); return; }
       busy = 0; draw();
       try {
-        const name = `${s?.name || 'مادة'} — ${l.title}.pdf`;
-        const url = await uploadPdfToDrive(f, name, (p) => { busy = p; draw(); });
+        const driveName = `${s?.name || 'مادة'} — ${l.title} — ${(name || '').trim() || 'ملف'}.pdf`;
+        const url = await uploadPdfToDrive(f, driveName, (p) => { busy = p; draw(); });
         savePdf(url);
-        haptic('success'); close(); after?.();
+        haptic('success'); close();
         toast('انرفع الملف على درايفك وانحط رابطه — رفقاتك بيفتحوه من المشاركة');
       } catch (err) {
         console.warn(err);
@@ -102,24 +189,24 @@ export function editPdf(sid, lid, after) {
     function draw() {
       fill(body, [
         fileInp,
-        h('p', { class: 'hint' }, `«${l.title}» — رفقاتك بيفتحوا الملف من صفحة المشاركة.`),
+        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'اسم الملف'), nameInp),
+        h('div', { class: 'chips', style: { margin: '-4px 0 12px' } }, FILE_NAMES.map((nm) => h('button', { type: 'button', class: 'chip small', 'aria-pressed': String((name || '').trim() === nm), onclick: () => { name = nm; nameInp.value = nm; draw(); } }, nm))),
         busy != null
           ? h('div', { class: 'pdf-up' }, h('div', { class: 'pdf-up-t' }, icon('cloud-arrow-up', 14), `عم نرفع الملف على درايفك… ${Math.round(busy * 100)}%`), bar(busy, { cls: 'good' }))
           : h('button', { type: 'button', class: 'pdf-pick', onclick: pickFromPhone },
-            h('span', { class: 'pp-ic' }, icon('file-pdf', 20)),
-            h('span', null, h('b', null, l.pdf ? 'بدّل الملف من هاتفك' : 'اختار PDF من هاتفك'), h('small', null, driveHasToken() ? 'بينرفع على درايفك (مجلّد ملفات المحاضرات) وبينحط رابطه لحاله' : 'بينرفع على درايفك — أول مرة بتختار حساب جوجل')),
+            h('span', { class: 'pp-ic' }, icon('mobile-screen', 18)),
+            h('span', null, h('b', null, 'اختار الملف من هاتفك'), h('small', null, driveHasToken() ? 'بينرفع على درايفك (مجلّد ملفات المحاضرات) وبينحط رابطه لحاله' : 'بينرفع على درايفك — أول مرة بتختار حساب جوجل')),
             icon('chevL', 13)),
         h('div', { class: 'sheet-section' }, 'أو عندك رابط جاهز'),
         h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'الرابط'), inp),
-      h('div', { class: 'two' },
-        h('button', { type: 'button', class: 'btn', onclick: () => {
-          const v = inp.value.trim();
-          if (v && !/^https?:\/\//i.test(v)) { toast('الرابط لازم يبلّش بـ https://', { kind: 'warn' }); return; }
-          savePdf(v);
-          close(); toast(v ? 'انحفظ الرابط' : 'انشال الرابط'); after?.();
-        } }, icon('check', 15), 'احفظ الرابط'),
-        l.pdf ? h('button', { type: 'button', class: 'btn danger', onclick: () => { savePdf(null); close(); after?.(); } }, 'شيله') : h('button', { type: 'button', class: 'btn secondary', onclick: () => close() }, 'إلغاء')),
-        l.pdf ? h('button', { type: 'button', class: 'btn secondary block', style: { marginTop: '8px' }, onclick: () => openPdf(l.pdf) }, icon('file-pdf', 14), 'افتح الملف الحالي') : null,
+        h('div', { class: 'two' },
+          h('button', { type: 'button', class: 'btn', onclick: () => {
+            const v = inp.value.trim();
+            if (!/^https?:\/\//i.test(v)) { toast('حط رابط بيبلّش بـ https://', { kind: 'warn' }); return; }
+            savePdf(v);
+            close(); toast('انحفظ الملف');
+          } }, icon('check', 15), 'احفظ الرابط'),
+          h('button', { type: 'button', class: 'btn secondary', onclick: () => close() }, 'إلغاء')),
       ]);
     }
     draw();
@@ -168,10 +255,12 @@ export function openExam(id) {
             thumb(l, idx >= 0 ? idx : i, c, s),
             h('div', { class: 'xl-in' }, h('b', null, l.title), h('small', null, masteryLabel(m))),
             h('span', { class: 'xl-dots' }, [50, 75, 100].map((v) => h('i', { class: m >= v ? 'on' : '' }))),
-            l.pdf ? h('button', { type: 'button', class: 'xl-pdf', 'aria-label': 'افتح PDF', onclick: () => openPdf(l.pdf) }, icon('file-pdf', 13))
-              : h('button', { type: 'button', class: 'xl-pdf add', 'aria-label': 'أضف رابط PDF', onclick: () => editPdf(s.id, l.id, render) }, icon('link', 11)));
+            filesBtn(s, l, render));
         })) : h('p', { class: 'muted', style: { margin: '4px 2px' } }, 'ما حددت محاضرات — اضغط عدّل.'),
-        e.notes ? h('div', { class: 'xm-memo' }, icon('note-sticky', 12), e.notes) : null,
+        e.notes ? h('div', { class: 'xm-note' },
+          h('div', { class: 'xm-note-t' }, icon('note-sticky', 12), 'ملاحظات',
+            h('button', { type: 'button', class: 'xm-note-ed', onclick: () => { close(); setTimeout(() => openExamEdit(id), 260); } }, icon('pen', 10), 'عدّل')),
+          h('p', null, e.notes)) : null,
         e.date < today || e.grade != null ? h('div', { class: 'two', style: { marginTop: '12px' } },
           h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'العلامة'), h('input', { type: 'number', value: e.grade ?? '', onchange: (ev) => store.update((st) => { st.exams.find((x) => x.id === id).grade = ev.target.value === '' ? null : Number(ev.target.value); }) })),
           h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'من'), h('input', { type: 'number', value: e.outOf ?? 100, onchange: (ev) => store.update((st) => { st.exams.find((x) => x.id === id).outOf = Number(ev.target.value) || 100; }) }))) : null,
@@ -212,12 +301,17 @@ export function openExamEdit(id, preset = {}) {
   const today = logicalToday();
   const d = ex ? { outOf: 100, ...JSON.parse(JSON.stringify(ex)) } : { kind: 'quiz', subjectId: preset.subjectId || store.state.subjects.find((x) => !x.archived)?.id || null, date: addDays(today, 7), time: null, place: '', lectureIds: [], notes: '', qtype: null, qcount: null, duration: null, outOf: 100 };
   openSheet(null, (body, close) => {
+    // الرقم: بالأزرار للسرعة، أو بتضغط عليه وبتكتب أي رقم (متل العلامة من 25)
     function step(label, key, stepN, min, max, suffix = '') {
       const v = d[key];
+      const inp = h('input', { type: 'number', inputmode: 'numeric', class: 'xf-v num', value: v ?? '', placeholder: '—', 'aria-label': label,
+        onfocus: (e) => e.target.select(),
+        onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); },
+        onchange: (e) => { const n = parseInt(e.target.value, 10); d[key] = Number.isFinite(n) && n > 0 ? Math.max(min, Math.min(max, n)) : null; render(); } });
       return h('div', { class: 'xf-step' }, h('small', null, label),
         h('span', null,
           h('button', { type: 'button', 'aria-label': 'أقل', onclick: () => { d[key] = Math.max(min, (v || 0) - stepN) || null; render(); } }, icon('minus', 10)),
-          h('b', { class: 'num' }, v ? `${v}${suffix}` : '—'),
+          h('label', { class: 'xf-vw' }, inp, suffix && v ? h('i', null, suffix.trim()) : null),
           h('button', { type: 'button', 'aria-label': 'أكتر', onclick: () => { d[key] = Math.min(max, (v || 0) + stepN); render(); } }, icon('plus', 10))));
     }
     function render() {
@@ -245,7 +339,7 @@ export function openExamEdit(id, preset = {}) {
             h('label', { class: d.place ? 'on' : '' }, icon('location-dot', 13), h('input', { type: 'text', value: d.place || '', placeholder: 'القاعة', oninput: (ev) => { d.place = ev.target.value; } })))),
         h('div', { class: 'f-row' }, h('label', { class: 'f-label' }, 'نظام الأسئلة'),
           h('div', { class: 'xf-tiles k3' }, Object.entries(QTYPES).map(([k, q]) => h('button', { type: 'button', class: d.qtype === k ? 'on' : '', onclick: () => { d.qtype = d.qtype === k ? null : k; haptic('select'); render(); } }, h('i', null, icon(q.ic, 14)), q.name))),
-          h('div', { class: 'xf-steps' }, step('عدد الأسئلة', 'qcount', 5, 0, 300), step('المدة', 'duration', 15, 0, 300, ' د'), step('العلامة من', 'outOf', 10, 10, 200))),
+          h('div', { class: 'xf-steps' }, step('عدد الأسئلة', 'qcount', 5, 0, 300), step('المدة', 'duration', 15, 0, 300, ' د'), step('العلامة من', 'outOf', 5, 1, 1000))),
         h('div', { class: 'f-row' }, h('label', { class: 'f-label xf-lh' }, 'المحاضرات الداخلة', h('em', null, `${d.lectureIds.length} من ${(s?.lectures || []).length}`),
           s?.lectures?.length ? h('button', { type: 'button', class: 'link-btn', onclick: () => { d.lectureIds = d.lectureIds.length === s.lectures.length ? [] : s.lectures.map((l) => l.id); render(); } }, d.lectureIds.length === s.lectures.length ? 'ولا وحدة' : 'الكل') : null),
           s?.lectures?.length ? h('div', { class: 'xl-list pick' }, s.lectures.map((l, i) => {
@@ -253,7 +347,7 @@ export function openExamEdit(id, preset = {}) {
             return h('div', { class: `xl-row${on ? ' on' : ''}`, style: { '--c': c } },
               h('button', { type: 'button', class: 'xl-tap', onclick: () => { d.lectureIds = on ? d.lectureIds.filter((x) => x !== l.id) : [...d.lectureIds, l.id]; haptic('select'); render(); } },
                 thumb(l, i, c, s), h('div', { class: 'xl-in' }, h('b', null, l.title), h('small', null, `محاضرة ${i + 1}`))),
-              h('button', { type: 'button', class: `xl-pdf${l.pdf ? '' : ' add'}`, 'aria-label': 'رابط PDF', onclick: () => editPdf(s.id, l.id, render) }, l.pdf ? icon('file-pdf', 13) : [icon('link', 10), h('small', null, 'PDF')]),
+              (() => { const fs = lectureFiles(l); return h('button', { type: 'button', class: `xl-pdf${fs.length ? '' : ' add'}`, 'aria-label': 'ملفات المحاضرة', onclick: () => openLectureFiles(s.id, l.id, render) }, fs.length ? [icon('file-pdf', 12), fs.length > 1 ? h('small', { class: 'num', dir: 'ltr' }, String(fs.length)) : null] : [icon('plus', 10), h('small', null, 'ملف')]); })(),
               h('span', { class: 'xl-cb' }, on ? icon('check', 11) : null));
           })) : h('p', { class: 'field-hint' }, 'هالمادة ما فيها محاضرات بعد — أضفها من صفحة المادة.')),
         h('div', { class: 'f-row' }, h('label', { class: 'f-label' }, 'ملاحظات'), h('textarea', { rows: 2, placeholder: 'متل: الدكتور قال ركّزوا على الجداول', oninput: (ev) => { d.notes = ev.target.value; } }, d.notes || '')),
@@ -304,7 +398,11 @@ async function payload(ids, title, { subImg = 0, lecImg = 0, pic = null } = {}) 
     const lecs = [];
     for (const l of e.lectureList) {
       const idx = (s?.lectures || []).findIndex((y) => y.id === l.id);
-      lecs.push([l.title, l.pdf || '', lecImg && l.image ? (await img(l.image, lecImg)) || 0 : 0, idx + 1]);
+      // [العنوان، رابط الملف الأساسي، الصورة، الرقم، (كل الملفات بأسمائها إذا أكتر من ملف)]
+      const fs = sharedFiles(l);
+      const row = [l.title, fs[0]?.url || '', lecImg && l.image ? (await img(l.image, lecImg)) || 0 : 0, idx + 1];
+      if (fs.length > 1 || (fs[0] && fs[0].name !== DOCTOR_FILE)) row.push(fs.map((f) => [f.name, f.url]));
+      lecs.push(row);
     }
     const o = { s: e.subjectName, c: tintHex(e.subjectColor || 'sky'), ic: s?.icon || 'grad', i: subImg && s?.image ? await img(s.image, subImg) : null, k: e.kindLabel, d: e.date, h: e.time, p: e.place, q: e.qtype, n: e.qcount, m: e.duration, o: e.outOf, no: e.notes, l: lecs };
     // الحقول الفاضية ما منبعتها — كل حرف بيطوّل الرابط
@@ -373,9 +471,25 @@ export async function shareUrl(ids, title, found = null) {
   const opts = found ? { subImg: SUB_PX, lecImg: LEC_PX, pic: (src, size) => (found.has(picKey(src, size)) ? `g:${found.get(picKey(src, size))}` : 0) } : {};
   return `${shareBase()}#${await encode(await payload(ids, title, opts))}`;
 }
-// بيبعت الرابط. بيرمي NotAllowedError إذا راحت «ضغطتك» (بعد رفع طويل) — وقتها منطلب ضغطة جديدة
+// تقصير الرابط: is.gd، وإذا ما زبط da.gd (الاتنين بيوصلوا للرابط الكامل). إذا ما زبطوا: null
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+export async function shortenUrl(url) {
+  try {
+    const r = await withTimeout(fetch(`https://is.gd/create.php?format=json&url=${encodeURIComponent(url)}`), 8000);
+    const j = await r.json();
+    if (/^https:\/\/is\.gd\/[\w-]+$/.test(j?.shorturl || '')) return j.shorturl;
+  } catch { /* منجرّب التانية */ }
+  try {
+    const r = await withTimeout(fetch(`https://da.gd/s?url=${encodeURIComponent(url)}`), 8000);
+    const t = (await r.text()).trim();
+    if (r.ok && /^https:\/\/da\.gd\/[\w-]+$/.test(t)) return t;
+  } catch { /* */ }
+  return null;
+}
+const examsWord = (n) => countText(n, ['مذاكرة وحدة', 'مذاكرتين', 'مذاكرات', 'مذاكرة']);
+// بيبعت الرابط (بضغطة «أرسل» بنافذة «الرابط جاهز»)
 async function sendUrl(url, title, n) {
-  const text = `${title} — ${n === 1 ? 'مذاكرة' : `${n} مذاكرات`}`;
+  const text = `${title} — ${n === 1 ? 'مذاكرة' : examsWord(n)}`;
   if (navigator.share) {
     try { await navigator.share({ title, text, url }); return; } catch (err) {
       if (err?.name === 'AbortError') return;
@@ -456,7 +570,21 @@ export async function examsImage(ids, title) {
     g.restore();
     y += CH + G;
   });
-  g.textAlign = 'center'; g.fillStyle = '#6e6e7d'; g.font = F(500, 26); g.fillText('انعملت بتطبيقي', W / 2, H - P / 2 - 6);
+  // التذييل: النبتة بدائرتها الخضرا + «انعملت بـ«تطبيقي»» والاسم بلونه وعريض
+  {
+    const y = H - P / 2 - 6;
+    const p1 = 'انعملت بـ', p2 = '«تطبيقي»';
+    g.font = F(500, 26); const w1 = g.measureText(p1).width;
+    g.font = F(700, 28); const w2 = g.measureText(p2).width;
+    const r = 20, gap = 12;
+    const total = r * 2 + gap + w1 + w2;
+    const right = W / 2 + total / 2;
+    g.beginPath(); g.arc(right - r, y - 9, r, 0, Math.PI * 2); g.fillStyle = 'rgba(53,183,145,0.2)'; g.fill();
+    g.textAlign = 'center'; g.fillStyle = '#6fe0b5'; g.font = '900 18px "Font Awesome 6 Free"'; g.fillText('', right - r, y - 2);
+    g.textAlign = 'right';
+    g.fillStyle = '#8a8a99'; g.font = F(500, 26); g.fillText(p1, right - r * 2 - gap, y);
+    g.fillStyle = '#7fdcb8'; g.font = F(700, 28); g.fillText(p2, right - r * 2 - gap - w1, y);
+  }
   return new Promise((res) => cv.toBlob(res, 'image/png'));
 }
 
@@ -491,17 +619,24 @@ export function openShareExams(preIds = null) {
     }
     function render() {
       if (ready) {
+        const sub = [examsWord(ready.n), ready.pics ? 'مع صور المواد والمحاضرات' : null].filter(Boolean).join(' · ');
         fill(body, [
           h('div', { class: 'am-title' },
             h('h3', null, icon('circle-check', 14), 'الرابط جاهز', h('button', { type: 'button', class: 'am-x', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 16))),
-            h('small', null, ready.failed ? `${countText(ready.failed, ['صورة وحدة', 'صورتين', 'صور', 'صورة'])} ما انرفعت — بتطلع مكانها أيقونة المادة` : 'الصور انرفعت. ابعته لرفقاتك.')),
+            h('small', null, sub)),
+          ready.failed ? h('p', { class: 'hint' }, `${countText(ready.failed, ['صورة وحدة', 'صورتين', 'صور', 'صورة'])} ما انرفعت — بتطلع مكانها أيقونة المادة`) : null,
+          h('div', { class: `sh-short${ready.short ? '' : ' long'}` },
+            h('small', null, icon('link', 11), ready.short ? 'الرابط المختصر' : 'الرابط'),
+            ready.short
+              ? h('b', { dir: 'ltr' }, ready.url.replace(/^https?:\/\//, ''), h('em', null, '← بيفتح الجدول كامل'))
+              : h('p', null, 'ما قدرنا نقصّره هلّق (النت أو خدمة التقصير) — رح يتبعت الرابط الطويل، وبيشتغل عادي.')),
           h('div', { class: 'am-sticky' },
-            h('button', { type: 'button', class: 'btn secondary', onclick: () => copyUrl(ready.url).then(() => close()) }, icon('copy', 15), 'انسخ'),
-            h('button', { type: 'button', class: 'btn', style: { flex: 1 }, onclick: () => sendUrl(ready.url, ready.t, ready.n).then(() => close()).catch(() => copyUrl(ready.url).then(() => close())) }, icon('paper-plane', 15), 'أرسل الرابط')),
+            h('button', { type: 'button', class: 'btn secondary', style: { flex: 1 }, onclick: () => copyUrl(ready.url).then(() => close()) }, icon('copy', 15), 'انسخ'),
+            h('button', { type: 'button', class: 'btn', style: { flex: 2 }, onclick: () => sendUrl(ready.url, ready.t, ready.n).then(() => close()).catch(() => copyUrl(ready.url).then(() => close())) }, icon('paper-plane', 15), 'أرسل')),
         ]);
         return;
       }
-      const label = progress ? (progress.total ? `عم نرفع الصور ${progress.done} من ${progress.total}…` : 'عم نجهّزها…') : busy ? 'عم نجهّزها…' : 'أرسل';
+      const label = progress ? (progress.shorten ? 'عم نقصّر الرابط…' : progress.total ? `عم نرفع الصور ${progress.done} من ${progress.total}…` : 'عم نجهّزها…') : busy ? 'عم نجهّزها…' : 'أرسل';
       fill(body, [
         h('div', { class: 'am-title' },
           h('h3', null, icon('share-nodes', 14), 'شارك المذاكرات', h('button', { type: 'button', class: 'am-x', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 16))),
@@ -542,15 +677,13 @@ export function openShareExams(preIds = null) {
           }
         }
       }
-      const url = await shareUrl(ids, t, found);
-      if (url.length > LINK_SAFE) toast('الرابط طويل شوي — إذا ما انفتح عند رفقاتك ابعتلهم «ملف»', { kind: 'warn' });
-      try {
-        await sendUrl(url, t, ids.length); close();
-        if (failed) toast(`${countText(failed, ['صورة وحدة', 'صورتين', 'صور', 'صورة'])} ما انرفعت — بتطلع مكانها أيقونة المادة`, { kind: 'warn' });
-      } catch {
-        // الرفع طوّل فراحت «ضغطتك» — منطلب ضغطة جديدة
-        progress = null; ready = { url, t, n: ids.length, failed }; render();
-      }
+      const long = await shareUrl(ids, t, found);
+      // الرابط القصير: is.gd (أو da.gd) — والطويل بيضل احتياط
+      progress = { done: 0, total: 0, shorten: true }; render();
+      const short = navigator.onLine ? await shortenUrl(long) : null;
+      progress = null;
+      ready = { url: short || long, short: Boolean(short), t, n: ids.length, failed, pics: Boolean(found?.size) };
+      render();
     }
     async function send() {
       if (busy || !sel.size) return;
