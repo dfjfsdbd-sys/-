@@ -2099,6 +2099,40 @@ input.num-input { font-variant-numeric: tabular-nums; direction: ltr; text-align
 .xl-pdf { flex-shrink: 0; height: 30px; min-width: 30px; padding: 0 8px; border-radius: 10px; border: 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px; color: #ff8a8a; background: rgba(238, 82, 83, 0.1); }
 .xl-pdf.add { color: var(--ink3); background: var(--s3); }
 .xl-pdf small { font-size: 10px; }
+/* «PDF» + عدد الملفات التانية */
+.xl-files { display: inline-flex; flex-shrink: 0; border-radius: 10px; overflow: hidden; }
+.xl-files .xl-pdf { border-radius: 0; }
+.xl-more { height: 30px; min-width: 28px; padding: 0 7px; border: 0; border-inline-start: 1px solid rgba(238, 82, 83, 0.25); display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; font-weight: 700; color: #ffc4c4; background: rgba(238, 82, 83, 0.18); }
+/* ملفات المحاضرة */
+.lf-list { display: grid; gap: 7px; margin-top: 4px; }
+.lf-row { display: flex; align-items: center; gap: 10px; padding: 10px 11px; border-radius: 15px; border: 1px solid var(--line1); background: var(--s2); }
+.lf-row.main { border-color: rgba(238, 82, 83, 0.35); }
+.lf-row.off { opacity: 0.6; }
+.lf-ic { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex-shrink: 0; background: rgba(74, 158, 224, 0.14); color: #8fc2f0; }
+.lf-row.main .lf-ic { background: rgba(238, 82, 83, 0.15); color: #ff8a8a; }
+.lf-in { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.lf-in b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lf-in small { font-size: 10.5px; color: var(--ink3); }
+.lf-main { font-style: normal; font-size: 9.5px; font-weight: 600; padding: 0 7px; border-radius: 999px; background: rgba(238, 82, 83, 0.14); color: #ff9a9a; margin-inline-start: 6px; vertical-align: 1px; }
+.lf-b { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; flex-shrink: 0; border: 1px solid var(--line1); background: var(--s1); color: var(--ink2); }
+.lf-add { width: 100%; margin-top: 8px; display: flex; align-items: center; justify-content: center; gap: 7px; padding: 12px; border-radius: 15px; border: 1px dashed var(--line3); background: none; color: var(--accent); font-size: 13px; font-weight: 600; }
+/* الأرقام بنافذة المذاكرة: بتنكتب */
+.xf-vw { flex: 1; min-width: 0; display: inline-flex; align-items: baseline; justify-content: center; gap: 2px; }
+.xf-vw i { font-style: normal; font-size: 11px; color: var(--ink3); }
+.xf-step input.xf-v { width: 100%; min-width: 0; max-width: 52px; height: auto; min-height: 0; padding: 1px 0 !important; margin: 0; border: 0; border-bottom: 1px dashed var(--line3); border-radius: 0; background: none; box-shadow: none; color: var(--ink); font-size: 14px; font-weight: 700; text-align: center; line-height: 1.5; }
+.xf-step input.xf-v:focus { outline: none; border-bottom-color: var(--accent); color: #bfe9f5; }
+/* ملاحظات المذاكرة: بطاقة */
+.xm-note { margin-top: 10px; border-radius: 16px; padding: 11px 13px; background: linear-gradient(160deg, rgba(232, 196, 106, 0.13), rgba(232, 196, 106, 0.04)); border: 1px solid rgba(232, 196, 106, 0.3); }
+.xm-note-t { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--gold); margin-bottom: 4px; }
+.xm-note-ed { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line1); background: none; color: var(--ink3); font-size: 10.5px; }
+.xm-note p { margin: 0; font-size: 13px; line-height: 1.9; color: #ece3c8; white-space: pre-line; }
+/* الرابط المختصر */
+.sh-short { margin-top: 10px; border-radius: 18px; border: 1px solid rgba(76, 184, 212, 0.35); background: linear-gradient(160deg, rgba(76, 184, 212, 0.12), var(--s1) 65%); padding: 13px 14px; display: grid; gap: 4px; }
+.sh-short small { font-size: 11px; color: var(--ink3); display: inline-flex; align-items: center; gap: 6px; }
+.sh-short b { direction: ltr; text-align: left; font-size: 19px; font-weight: 700; color: #bfe9f5; letter-spacing: 0.3px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.sh-short b em { font-style: normal; font-size: 11px; color: var(--ink3); font-weight: 500; letter-spacing: 0; direction: rtl; }
+.sh-short.long { border-color: var(--line2); background: var(--s2); }
+.sh-short p { margin: 0; font-size: 12px; color: var(--ink2); line-height: 1.7; }
 .xl-cb { width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--line3); display: grid; place-items: center; flex-shrink: 0; }
 .xl-list.pick .xl-row.on { border-color: color-mix(in srgb, var(--c) 45%, transparent); background: linear-gradient(250deg, color-mix(in srgb, var(--c) 12%, transparent), transparent 55%), var(--s2); }
 .xl-list.pick .xl-row.on .xl-cb { background: var(--c); border-color: var(--c); color: #fff; }
