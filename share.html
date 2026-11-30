@@ -47,7 +47,23 @@ a{color:inherit;text-decoration:none}
 .memo{display:flex;gap:8px;align-items:center;padding:9px 12px;border-radius:13px;background:rgba(232,196,106,.07);border:1px dashed rgba(232,196,106,.3);font-size:12px;color:#d9c79a}
 .cal{display:flex;justify-content:center;gap:7px;align-items:center;padding:10px;border-radius:13px;background:var(--at);color:var(--accent);font-size:12.5px;font-weight:600}
 .none{font-size:12px;color:var(--ink3);padding:4px 2px}
-.ft{text-align:center;font-size:11px;color:var(--ink3);padding:14px 0 0;display:flex;gap:6px;justify-content:center;align-items:center}.ft i{color:var(--good)}
+.ft{font-size:12px;color:var(--ink3);padding:18px 0 4px;display:flex;gap:8px;justify-content:center;align-items:center}
+.ft i.lf{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:rgba(53,183,145,.18);color:#6fe0b5;font-size:12px}
+.ft b{color:#7fdcb8;font-weight:700;font-size:13px}
+/* أكتر من ملف للمحاضرة: «PDF +2» بيفتح القائمة */
+.pdf em{font-style:normal;font-size:9.5px;padding:0 5px;border-radius:999px;background:rgba(238,82,83,.22);color:#ffc4c4;direction:ltr;unicode-bidi:isolate}
+.fdrop{display:none;margin:-2px 0 2px;border-radius:13px;background:var(--s1);border:1px solid var(--line1);overflow:hidden}
+.fdrop.on{display:block}
+.fdrop a{display:flex;align-items:center;gap:9px;padding:9px 11px;font-size:12px;color:var(--ink2);border-top:1px solid var(--line1)}
+.fdrop a:first-child{border-top:0}
+.fdrop a i.fi{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-size:12px;flex-shrink:0;background:rgba(74,158,224,.14);color:#8fc2f0}
+.fdrop a:first-child i.fi{background:rgba(238,82,83,.15);color:#ff8a8a}
+.fdrop a span{flex:1;min-width:0}
+.fdrop a em{font-style:normal;font-size:10px;color:var(--ink3)}
+/* الملاحظات: بطاقة */
+.memo2{border-radius:15px;padding:11px 13px;background:linear-gradient(160deg,rgba(232,196,106,.13),rgba(232,196,106,.04));border:1px solid rgba(232,196,106,.3)}
+.memo2 .t{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#e8c46a;margin-bottom:4px}
+.memo2 p{margin:0;font-size:13px;line-height:1.9;color:#ece3c8;white-space:pre-line}
 .err{margin:40px 0;text-align:center;color:var(--ink2);line-height:1.9}
 </style>
 </head>
@@ -170,21 +186,31 @@ a{color:inherit;text-decoration:none}
       if (e.l.length) chips.push('<span><i class="fa-solid fa-layer-group"></i> ' + count(e.l.length, ['محاضرة وحدة', 'محاضرتين', 'محاضرات', 'محاضرة']) + '</span>');
       var lecs = e.l.map(function (l) {
         var li = pic(l[2], 'n:' + (l[3] || '')), pdf = safeUrl(l[1]);
-        return '<div class="lr"><span class="th">' + (li || (l[3] || '')) + '</span><div class="in"><b>' + esc(l[0]) + '</b>' + (l[3] ? '<small>محاضرة ' + l[3] + '</small>' : '') + '</div>' + (pdf ? '<a class="pdf" href="' + esc(pdf) + '" target="_blank" rel="noopener"><i class="fa-solid fa-file-pdf"></i> PDF</a>' : '') + '</div>';
+        // أكتر من ملف: «PDF +2» بيفتح قائمة الملفات بأسمائها، وملف واحد بيفتح مباشرة
+        var files = (Array.isArray(l[4]) ? l[4] : []).filter(function (f) { return f && safeUrl(f[1]); });
+        var btn = '', drop = '';
+        if (files.length > 1) {
+          btn = '<button class="pdf" type="button" data-drop="1"><i class="fa-solid fa-file-pdf"></i> PDF <em>+' + (files.length - 1) + '</em></button>';
+          drop = '<div class="fdrop">' + files.map(function (f, k) { return '<a href="' + esc(safeUrl(f[1])) + '" target="_blank" rel="noopener"><i class="fi fa-solid fa-' + (k === 0 ? 'file-pdf' : 'file-lines') + '"></i><span>' + esc(f[0] || 'ملف') + '</span><em>افتح</em></a>'; }).join('') + '</div>';
+        } else if (pdf || files.length) {
+          btn = '<a class="pdf" href="' + esc(pdf || safeUrl(files[0][1])) + '" target="_blank" rel="noopener"><i class="fa-solid fa-file-pdf"></i> PDF</a>';
+        }
+        return '<div class="lr"><span class="th">' + (li || (l[3] || '')) + '</span><div class="in"><b>' + esc(l[0]) + '</b>' + (l[3] ? '<small>محاضرة ' + l[3] + '</small>' : '') + '</div>' + btn + '</div>' + drop;
       }).join('');
       html += '<div class="fc' + (n < 0 ? ' past' : '') + (i === 0 && n >= 0 ? ' open' : '') + '" style="--c:' + c + '">' +
         '<button class="top" type="button"><span class="dd"><b>' + dt.getDate() + '</b><small>' + MONTHS[dt.getMonth()] + '</small><span>' + DAYS[dt.getDay()] + '</span></span>' +
         '<span class="mid"><span class="tt"><span class="pt">' + esc(e.k) + '</span><b>' + esc(e.s) + '</b></span><small>' + [t12(e.h), esc(e.p), '<span class="left">' + inDays(n) + '</span>'].filter(Boolean).join(' — ') + '</small>' + (chips.length ? '<span class="qs">' + chips.join('') + '</span>' : '') + '</span>' +
         '<span class="av">' + (img || '<i class="fa-solid fa-' + subIc + '"></i>') + '</span></button>' +
-        '<div class="bd">' + (lecs || '<div class="none">ما انحددت المحاضرات بعد.</div>') + (e.no ? '<div class="memo"><i class="fa-regular fa-note-sticky"></i> ' + esc(e.no) + '</div>' : '') +
+        '<div class="bd">' + (lecs || '<div class="none">ما انحددت المحاضرات بعد.</div>') + (e.no ? '<div class="memo2"><div class="t"><i class="fa-solid fa-note-sticky"></i> ملاحظات</div><p>' + esc(e.no) + '</p></div>' : '') +
         (n >= 0 ? '<a class="cal" href="' + esc(gcal(e)) + '" target="_blank" rel="noopener"><i class="fa-regular fa-calendar-plus"></i> ضيفها لتقويمي</a>' : '') + '</div></div>';
     });
-    html += '<div class="ft"><i class="fa-solid fa-seedling"></i> انعملت بتطبيقي</div>';
+    html += '<div class="ft"><i class="lf fa-solid fa-seedling"></i><span>انعملت بـ<b>«تطبيقي»</b></span></div>';
     app.innerHTML = html;
     Array.prototype.forEach.call(app.querySelectorAll('img[data-g]'), function (im) {
       im.addEventListener('error', function () { fallback(im); });
     });
     Array.prototype.forEach.call(app.querySelectorAll('.fc .top'), function (b) { b.addEventListener('click', function () { b.parentNode.classList.toggle('open'); }); });
+    Array.prototype.forEach.call(app.querySelectorAll('[data-drop]'), function (b) { b.addEventListener('click', function () { var d = b.parentNode.nextElementSibling; if (d && d.classList.contains('fdrop')) d.classList.toggle('on'); }); });
   }
   var p = window.SHARE_DATA ? Promise.resolve(window.SHARE_DATA) : decode(location.hash.slice(1));
   p.then(render).catch(function () { app.innerHTML = '<div class="err">ما قدرنا نفتح الرابط.<br>تأكد إنك نسخته كامل، أو اطلب من رفيقك يبعته كملف.</div>'; });
