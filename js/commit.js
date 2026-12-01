@@ -16,6 +16,7 @@ export const QUOTA_POLICIES = {
 };
 const WEIGHT = { essential: 2, secondary: 1 };
 export const PRAYERS_REQ = '__prayers';
+const PRAYER_KEYS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
 export const commitActive = () => Boolean(store.state.commitment?.active);
 export const inCommitment = (d) => commitActive() && d >= store.state.commitment.startDate && d <= logicalToday();
@@ -51,6 +52,9 @@ export function dailyRequirements() {
 function explicit(day, id) {
   const e = store.state.commitLog?.[day];
   if (!e?.checks || !Object.prototype.hasOwnProperty.call(e.checks, id)) return undefined;
+  // الصلوات: سجلّ الصلوات هو المرجع (الدوائر فوق ونافذة الصلاة). العلامة القديمة اليدوية بتنحسب بس
+  // ليوم ما فيه ولا صلاة متسجّلة، حتى ما يتغيّر الحكم على أيام قديمة
+  if (id === PRAYERS_REQ && PRAYER_KEYS.some((k) => store.state.prayers.log?.[day]?.[k])) return undefined;
   return Boolean(e.checks[id]);
 }
 function scoreOf(req, day) {
@@ -115,11 +119,12 @@ export function verdictPct(d) {
   return it.length ? it.filter((x) => x.ok).length / it.length : 1;
 }
 // تصحيح يوم ماضٍ: نشيل حكمه المحفوظ فيتحسب من جديد
+// (مش صامت: الشاشات المفتوحة بترسم حالها من جديد بالحكم الجديد، وإلا بيضل الرقم القديم ظاهر)
 export function invalidateDay(day) {
   store.update((s) => {
     if (s.commitLog[day]?.verdict) delete s.commitLog[day].verdict;
     if (s.commitment?.weeks) for (const k of Object.keys(s.commitment.weeks)) if (s.commitment.weeks[k].end >= day) delete s.commitment.weeks[k];
-  }, { silent: true });
+  });
 }
 export function setExplicit(day, id, ok) {
   store.update((s) => {

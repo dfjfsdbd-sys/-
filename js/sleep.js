@@ -112,9 +112,29 @@ function busyIn(blocks, a, b) {
 export function freeIn(day, k, { from = null, kind } = {}) {
   const p = periodsFor(day)[k];
   if (!p) return 0;
+  // فترة العشاء بتخلص عند وقت النوم: الوقت بعد ما تصحى (للقيام أو قبل الفجر) مش فراغ للمهام
+  let end = p.to;
+  if (k === 'isha') { const bed = sleepTimes(day).bed; if (bed > p.from && bed < end) end = bed; }
   const a = from == null ? p.from : Math.max(p.from, from);
-  if (a >= p.to) return 0;
-  return Math.max(0, p.to - a - busyIn(busyBlocks(day, { kind }), a, p.to));
+  if (a >= end) return 0;
+  return Math.max(0, end - a - busyIn(busyBlocks(day, { kind }), a, end));
+}
+// تفصيل كل فترة (للتخطيط): طولها، فراغها، وقدّيش منها شغل وقدّيش نوم/قيلولة
+export function periodBreakdown(day, { from = null } = {}) {
+  const pp = periodsFor(day);
+  const blocks = busyBlocks(day);
+  const bed = sleepTimes(day).bed;
+  return PERIODS.map((k) => {
+    const p = pp[k];
+    let end = p.to;
+    if (k === 'isha' && bed > p.from && bed < end) end = bed;
+    const len = Math.max(0, end - p.from);
+    const a = from == null ? p.from : Math.max(p.from, from);
+    const work = busyIn(blocks.filter((b) => b.k === 'work'), p.from, end);
+    const rest = busyIn(blocks.filter((b) => b.k !== 'work'), p.from, end);
+    const free = a >= end ? 0 : Math.max(0, end - a - busyIn(blocks, a, end));
+    return { k, from: p.from, to: end, len, free, work, rest, past: a >= end };
+  });
 }
 export function freeByStation(day, opts = {}) {
   return Object.fromEntries(PERIODS.map((k) => [k, freeIn(day, k, opts)]));

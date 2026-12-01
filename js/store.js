@@ -1,7 +1,7 @@
 // الحالة وحفظها على الجهاز
 import { kvGet, kvSet } from './db.js';
 
-export const APP_VERSION = '2.5.4';
+export const APP_VERSION = '2.9.1';
 export const DATA_VERSION = 1;
 const KEY = 'state';
 
@@ -66,6 +66,8 @@ export function defaultState() {
     fasting: { monThu: false, white: true, special: true, log: {} },
     qada: { prayers: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, fasts: 0, log: [] },
     sunnah: {},
+    // السنن اللي التزمتها: on (سنّة ← من إيمتى)، log (يوم ← سنّة ← عملتها)، وإعدادات بطاقتها بصفحة المهام
+    sunan: { on: {}, log: {}, snooze: null, place: 'morning', hideDay: null },
     dhikr: { counts: {}, targets: {} },
     duas: { custom: [], favs: [] },
     badges: {},
@@ -76,6 +78,10 @@ export function defaultState() {
     dayMarks: {},
     // «وين مقصّر»: النقاط اللي خبّيتها، لكل أسبوع
     weakOff: {},
+    // المشتريات: [{ id, text, where: home|work|any, done, doneDay }]
+    shopping: [],
+    // خطة الشهر من المكتبة: شهر ← [{ id, type, itemId }] (المهام نفسها بالمهام وإلها planId)
+    monthPlan: {},
     routines: { home: [], work: [] },
     routineApplied: {},
     sleepLog: {},
@@ -96,7 +102,7 @@ export function migrate(d) {
   const base = defaultState();
   if (!d || typeof d !== 'object') return base;
   const out = deepDefaults(base, d);
-  for (const k of ['tasks', 'goals', 'checklists', 'subjects', 'exams', 'books', 'series', 'habits', 'focusLog', 'unitLog', 'events', 'projects']) {
+  for (const k of ['tasks', 'goals', 'checklists', 'subjects', 'exams', 'books', 'series', 'habits', 'focusLog', 'unitLog', 'events', 'projects', 'shopping']) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
   for (const k of ['home', 'work']) if (!Array.isArray(out.routines?.[k])) out.routines[k] = [];

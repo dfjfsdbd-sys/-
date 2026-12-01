@@ -104,8 +104,9 @@ export function tasksOn(day) {
 export function overdue(today) {
   return store.state.tasks.filter((t) => !t.recur && !t.done && t.date && t.date < today);
 }
+// صندوق التراكم بصفحة المهام: بلا تاريخ، وما إلها أسبوع ولا من خطة الشهر (هدول مكانهم بالتخطيط)
 export function inbox() {
-  return store.state.tasks.filter((t) => !t.recur && !t.done && !t.date);
+  return store.state.tasks.filter((t) => !t.recur && !t.done && !t.date && !t.week && !t.planId);
 }
 // مواعيد نهائية قادمة: «لازم قبل 7 الشهر»
 export function deadlines(today, days = 45) {

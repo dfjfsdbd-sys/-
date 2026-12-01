@@ -5,7 +5,8 @@ import { logicalToday, adhanFor, PRAYER_NAMES } from './prayer.js';
 import { tasksOn, isDoneOn } from './tasks.js';
 import { addDays, parseISO, toMin, fromMin, time12 } from './dates.js';
 import { sleepCfg, sleepTimes } from './sleep.js';
-import { fastingCfg, fastInfo } from './fasting.js';
+import { fastingCfg, fastInfo, sunnahRemindCfg, QABLIYYA, sunnahOn, qada } from './fasting.js';
+import { prayerOn } from './worship.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 function stamp(dayIso, hhmm, plusMin = 0) {
@@ -83,6 +84,25 @@ function tick() {
     const fi = fastInfo(tm);
     const key = `f:${tm}`;
     if (fi.reasons.length && !fired.has(key)) { fired.add(key); show(`بكرة صيام ${fi.reasons.map((r) => r.name).join(' و')}`, 'لا تنسى السحور ونيّة الصيام', key); }
+  }
+  // بعد الأذان بكم دقيقة: «صلّي القبلية بالبيت وانزل عالجامع»، ومعها «عليك قضاء» إذا في
+  {
+    const sr = sunnahRemindCfg();
+    const qp = store.state.settings.qadaRemind !== false ? qada().prayers : {};
+    for (const k of ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha']) {
+      // الفجر بيصير قبل ما يبلّش اليوم المنطقي (بعد الفجر بنص ساعة)، فيومه هو اليوم بالتقويم
+      const pd = k === 'fajr' ? cal : day;
+      const a = adhanFor(pd);
+      if (!a[k] || (toMin(a[k]) + (sr.min || 5)) % 1440 !== nowMin || prayerOn(pd, k)) continue;
+      const q = QABLIYYA[k];
+      const key = `q:${pd}:${k}`;
+      if (sr.on && sr.prayers[k] && !sunnahOn(pd)[`${k}_b`] && !fired.has(key)) {
+        fired.add(key);
+        show(`أذّن ${PRAYER_NAMES[k]}`, `صلّي القبلية (${q.rak === 2 ? 'ركعتين' : `${q.rak} ركعات`}) بالبيت، وانزل عالجامع تلحق الجماعة.`, key);
+      }
+      const qk = `qd:${pd}:${k}`;
+      if (qp[k] > 0 && !fired.has(qk)) { fired.add(qk); show(`عليك قضاء ${PRAYER_NAMES[k]}`, 'صلّيه بعد الفرض — ما بياخد غير 5 دقايق.', qk); }
+    }
   }
   if (s.prayers) {
     const a = adhanFor(cal);

@@ -7,6 +7,8 @@ import { tasksOn } from './tasks.js';
 import { hifzToday, pagesLabel } from './hifz.js';
 import { plannedWorkout, workoutsOn } from './sport.js';
 import { wirdToday } from './worship.js';
+import { qada, QADA_PRAYERS, qadaPrayersTotal } from './fasting.js';
+import { PRAYER_NAMES } from './prayer.js';
 
 const EXAM_NAMES = { quiz: 'المذاكرة', final: 'الامتحان', practical: 'العملي', pop: 'الكويز', oral: 'الشفهي' };
 
@@ -15,6 +17,16 @@ export function suggestionsFor(day) {
   const out = [];
   const planned = new Set(s.tasks.filter((t) => t.link?.unitId && !t.done && (!t.date || t.date >= day)).map((t) => t.link.unitId));
   const todayTasks = tasksOn(day);
+  // 0. القضاء: إذا عليك صلوات، أول شي (صلاتين بالكتير بكل مرة)
+  const qTotal = qadaPrayersTotal();
+  if (qTotal && s.settings.qadaSuggest !== false) {
+    const qp = qada().prayers;
+    const picks = [];
+    for (const k of QADA_PRAYERS) for (let i = 0; i < (qp[k] || 0) && picks.length < 2; i++) picks.push(k);
+    const names = [...new Set(picks)].map((k) => PRAYER_NAMES[k]);
+    const title = picks.length === 1 ? `قضاء صلاة ${names[0]}` : names.length === 1 ? `قضاء صلاتين ${names[0]}` : `قضاء صلاتين: ${names.join(' و')}`;
+    out.push({ key: 'qada', c: '#f08a8a', ic: 'rotate-left', title, sub: `عليك ${countText(qTotal, ['صلاة', 'صلاتين', 'صلوات', 'صلاة'])} · ${picks.length * 5} د`, est: picks.length * 5, go: 'qada' });
+  }
   // 1. مذاكرات خلال 10 أيام: أول محاضرة مش جاهزة
   const exams = (s.exams || []).filter((e) => e.date >= day && daysBetween(day, e.date) <= 10).sort((a, b) => a.date.localeCompare(b.date));
   for (const e of exams) {

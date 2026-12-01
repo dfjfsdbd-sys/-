@@ -5,6 +5,7 @@ import { PRAYERS, logicalToday } from './prayer.js';
 import { ADHKAR_LISTS, ADHKAR_ORDER } from './data/adhkar.js';
 import { TOTAL_PAGES } from './data/quran-meta.js';
 import { addDays, daysBetween } from './dates.js';
+import { onPrayerChange } from './fasting.js';
 
 /* ---------- الصلوات ---------- */
 export const PRAYER_STATUS = {
@@ -14,7 +15,9 @@ export const PRAYER_STATUS = {
   missed: { label: 'فاتتني', short: 'فاتت', tint: 'coral', pts: 0 },
 };
 export const prayerOn = (day, key) => store.state.prayers.log?.[day]?.[key] || null;
+// بترجع 'added' إذا الفايتة انضافت للقضاء لحالها، أو 'removed' إذا انشالت منه
 export function setPrayer(day, key, status) {
+  const prev = prayerOn(day, key);
   store.update((s) => {
     s.prayers.log[day] = s.prayers.log[day] || {};
     if (status) s.prayers.log[day][key] = status; else delete s.prayers.log[day][key];
@@ -23,6 +26,7 @@ export function setPrayer(day, key, status) {
   revoke(k);
   const st = PRAYER_STATUS[status === 'sunnah' ? 'ontime' : status];
   if (st?.pts) award(k, st.pts, `صلاة ${key}`, day);
+  return onPrayerChange(day, key, prev, status || null);
 }
 export function prayerSunnah(day, key) { return Boolean(store.state.prayers.log?.[day]?.[`${key}_s`]); }
 export function toggleSunnah(day, key) {

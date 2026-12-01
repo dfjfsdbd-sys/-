@@ -60,13 +60,55 @@ export function haptic(kind = 'tap') {
 }
 
 /* ---------- الورقة المنزلقة: زر الرجوع بيسكّرها، والسحب لتحت كمان ---------- */
+// كل نافذة إلها خطوة بسجلّ المتصفح (مشان زر الرجوع بالجوال يسكّرها).
+// السكّرة من جوّا التطبيق بتشيل النافذة فوراً، والرجعة بالسجلّ بتوصل بعد لحظة فمنتجاهلها (skipPops).
+// ونافذة بتنفتح وإحنا ناطرين هالرجعة: خطوتها بتنسجّل بعد ما توصل (pendingPush) — هيك ما بيرجعك صفحة لورا بالغلط.
 const stack = [];
+let skipPops = 0;
+let pendingPush = 0;
 window.addEventListener('popstate', () => {
+  if (skipPops > 0) {
+    skipPops -= 1;
+    if (!skipPops) for (; pendingPush > 0; pendingPush -= 1) history.pushState({ sheet: true }, '');
+    return;
+  }
   const top = stack.pop();
   if (top) top.destroy();
 });
+function pushEntry() { if (skipPops > 0) pendingPush += 1; else history.pushState({ sheet: true }, ''); }
+function releaseEntries(n) {
+  const p = Math.min(n, pendingPush);
+  pendingPush -= p;
+  if (n - p > 0) { skipPops += 1; history.go(-(n - p)); }
+}
 export const sheetOpen = () => stack.length > 0;
-export function closeAllSheets() { while (stack.length) history.back(); }
+export function closeAllSheets() { const n = stack.length; if (!n) return; for (const e of stack.splice(0).reverse()) e.destroy(); releaseEntries(n); }
+
+// الكيبورد: النافذة بترتفع فوقه، والخانة اللي عم تكتب فيها بتجي بالنص
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  let baseH = window.innerHeight;
+  const syncKb = () => {
+    baseH = Math.max(baseH, window.innerHeight);
+    // آيفون: الكيبورد بيغطّي فوق الصفحة (منرفع النافذة بقدّه). أندرويد: الصفحة نفسها بتقصر (interactive-widget)
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    const open = kb > 60 || baseH - window.innerHeight > 150;
+    document.documentElement.style.setProperty('--kb', `${kb > 60 ? kb : 0}px`);
+    const was = document.body?.classList.contains('kb-open');
+    document.body?.classList.toggle('kb-open', open);
+    // الكيبورد طلع بعد ما ضغطت عالخانة: منجيبها للنص من جديد
+    if (open && !was) revealFocused(120);
+  };
+  vv.addEventListener('resize', syncKb);
+  vv.addEventListener('scroll', syncKb);
+  window.addEventListener('orientationchange', () => { baseH = 0; setTimeout(syncKb, 400); });
+}
+function revealFocused(delay = 350) {
+  const el = document.activeElement;
+  if (!el?.matches?.('input, textarea, [contenteditable="true"]') || !el.closest('.sheet')) return;
+  setTimeout(() => { if (document.activeElement === el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, delay);
+}
+document.addEventListener('focusin', () => revealFocused(350));
 
 export function openSheet(title, build, { onClose, tall = false, full = false, cls = '' } = {}) {
   // ما منفتح نافذتين فوق بعض إلا إذا التانية انطلبت من جوّا الأولى (متل اختيار تاريخ من نافذة مهمة).
@@ -74,17 +116,16 @@ export function openSheet(title, build, { onClose, tall = false, full = false, c
   const ev = window.event;
   const path = ev?.composedPath?.() || [];
   const fromSheet = path.some((n) => n?.classList?.contains('sheet')) || Boolean(ev?.target?.closest?.('.sheet'));
-  let reuseState = false;
   if (stack.length && !fromSheet) {
-    while (stack.length) stack.pop().destroy();
-    reuseState = true;
+    const n = stack.length;
+    for (const e of stack.splice(0).reverse()) e.destroy();
+    releaseEntries(n);
   }
   const titleId = `sheet-${Math.random().toString(36).slice(2, 8)}`;
   const body = h('div', { class: 'sheet-body' });
   const backdrop = h('div', { class: 'sheet-backdrop' });
-  const head = title === null ? null : h('div', { class: 'sheet-head' },
-    h('h2', { id: titleId }, title),
-    h('button', { class: 'icon-btn ghost', type: 'button', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 20)));
+  // بلا زر ✕: النافذة بتتسكّر بالسحب لتحت، أو بضغطة برّاها، أو بزر الرجوع
+  const head = title === null ? null : h('div', { class: 'sheet-head' }, h('h2', { id: titleId }, title));
   const grip = h('div', { class: 'sheet-grip', 'aria-hidden': 'true' }, h('span'));
   const panel = h('div', { class: `sheet${tall ? ' tall' : ''}${full ? ' full' : ''} ${cls}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': head ? titleId : null }, grip, head, body);
   const prevFocus = document.activeElement;
@@ -101,7 +142,14 @@ export function openSheet(title, build, { onClose, tall = false, full = false, c
       onClose?.();
     },
   };
-  function close() { if (stack[stack.length - 1] === entry) history.back(); }
+  // بتسكّر هالنافذة (وأي نافذة فوقها) فوراً
+  function close() {
+    const i = stack.indexOf(entry);
+    if (i < 0) return;
+    const removed = stack.splice(i);
+    for (const e of removed.reverse()) e.destroy();
+    releaseEntries(removed.length);
+  }
   function onKey(e) { if (e.key === 'Escape' && stack[stack.length - 1] === entry) close(); }
 
   let startY = null, lastY = 0, lastT = 0, velocity = 0;
@@ -130,11 +178,47 @@ export function openSheet(title, build, { onClose, tall = false, full = false, c
   panel.addEventListener('pointermove', onMove);
   panel.addEventListener('pointerup', onUp);
   panel.addEventListener('pointercancel', onUp);
+  // السحب لتحت من أي محل بالنافذة لما تكون بأولها (مش بس من الشحطة فوق) — بديل زر ✕
+  if (!full) {
+    let ty = null, tx = 0, tDrag = false, tLastY = 0, tLastT = 0, tVel = 0;
+    panel.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      if (e.touches.length !== 1 || e.target.closest('input, textarea, select, [contenteditable="true"], .sheet-grip, .sheet-head, .ro-grip, .no-drag')) { ty = null; return; }
+      ty = t.clientY; tx = t.clientX; tDrag = false; tLastY = ty; tLastT = performance.now(); tVel = 0;
+    }, { passive: true });
+    panel.addEventListener('touchmove', (e) => {
+      if (ty == null) return;
+      const t = e.touches[0];
+      const dy = t.clientY - ty, dx = t.clientX - tx;
+      if (!tDrag) {
+        if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+        if (panel.scrollTop > 0 || dy <= 0 || Math.abs(dx) > Math.abs(dy)) { ty = null; return; }
+        tDrag = true;
+        panel.classList.add('dragging');
+      }
+      e.preventDefault();
+      const now = performance.now();
+      tVel = (t.clientY - tLastY) / Math.max(1, now - tLastT);
+      tLastY = t.clientY; tLastT = now;
+      panel.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    }, { passive: false });
+    const tEnd = () => {
+      if (ty == null) return;
+      const dy = tLastY - ty;
+      ty = null;
+      if (!tDrag) return;
+      tDrag = false;
+      panel.classList.remove('dragging');
+      if (dy > 120 || (dy > 40 && tVel > 0.6)) { haptic('tap'); close(); } else panel.style.transform = '';
+    };
+    panel.addEventListener('touchend', tEnd);
+    panel.addEventListener('touchcancel', tEnd);
+  }
 
   backdrop.addEventListener('click', close);
   document.addEventListener('keydown', onKey);
   stack.push(entry);
-  if (reuseState) history.replaceState({ sheet: stack.length }, ''); else history.pushState({ sheet: stack.length }, '');
+  pushEntry();
   document.body.append(backdrop, panel);
   document.body.classList.add('sheet-lock');
   build(body, close, { panel, setTitle: (t) => { const el = panel.querySelector('.sheet-head h2'); if (el) el.textContent = t; } });

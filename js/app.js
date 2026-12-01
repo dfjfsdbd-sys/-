@@ -9,7 +9,9 @@ import { renderToday } from './views/today.js';
 import { renderPlan, planActions } from './views/plan.js';
 import { renderGoals, goalsActions } from './views/goals.js';
 import { renderTracks, renderSection, sectionTitle, sectionActions } from './views/tracks.js';
-import { renderWorship, renderQuran, quranActions } from './views/worship.js';
+import { renderWorship, renderQuran, quranActions, renderAdhkarPage } from './views/worship.js';
+import { renderPrayers } from './views/prayers.js';
+import { renderSunnah } from './views/sunnah.js';
 import { renderStudy, renderSubject, studyActions, subjectActions } from './views/study.js';
 import { renderBooks, renderBook, booksActions, bookActions } from './views/books.js';
 import { renderSeriesList, renderSeries, seriesListActions, seriesActions } from './views/series.js';
@@ -19,6 +21,7 @@ import { renderProgress } from './views/progress.js';
 import { renderCommit, commitActions } from './views/commit.js';
 import { renderRewards, rewardsActions } from './views/rewards.js';
 import { renderSettings } from './views/settings.js';
+import { renderMyRoutine, myRoutineActions } from './views/myroutine.js';
 import { startReminders } from './notify.js';
 import { markChanged, armDrive, driveCfg, onDriveChange } from './drive.js';
 import { maybeMorningPrompt } from './views/morning.js';
@@ -34,6 +37,7 @@ import { renderCare, careActions } from './views/care.js';
 import { checkBadges } from './badges.js';
 import { initLock } from './views/lock.js';
 import { applyRoutines } from './routine.js';
+import { rollWeeks } from './planning.js';
 
 const ROUTES = {
   today: { tab: 'today', render: renderToday },
@@ -45,9 +49,12 @@ const ROUTES = {
   'tracks/worship': { tab: 'tracks', parent: 'tracks', title: 'العبادات', render: renderWorship },
   'tracks/quran': { tab: 'tracks', parent: 'tracks/worship', title: 'القرآن الكريم', render: renderQuran, actions: quranActions },
   'tracks/care': { tab: 'tracks', parent: 'tracks', title: 'العناية', render: renderCare, actions: careActions },
-  'tracks/duas': { tab: 'tracks', parent: 'tracks/worship', title: 'الأدعية والعدّاد', render: renderDuas, actions: duasActions },
-  'tracks/fasting': { tab: 'tracks', parent: 'tracks/worship', title: 'الصيام والقضاء والسنن', render: renderFasting },
-  'tracks/hifz': { tab: 'tracks', parent: 'tracks/worship', title: 'حفظ القرآن', render: renderHifz, actions: hifzActions },
+  'tracks/prayers': { tab: 'tracks', parent: 'tracks/worship', title: 'الصلوات والسنن', render: renderPrayers },
+  'tracks/sunnah': { tab: 'tracks', parent: 'tracks/prayers', title: 'السنن', render: renderSunnah },
+  'tracks/adhkar': { tab: 'tracks', parent: 'tracks/worship', title: 'الأذكار', render: renderAdhkarPage },
+  'tracks/duas': { tab: 'tracks', parent: 'tracks/adhkar', title: 'الأدعية والعدّاد', render: renderDuas, actions: duasActions },
+  'tracks/fasting': { tab: 'tracks', parent: 'tracks/worship', title: 'الصيام', render: renderFasting },
+  'tracks/hifz': { tab: 'tracks', parent: 'tracks/quran', title: 'حفظ القرآن', render: renderHifz, actions: hifzActions },
   'tracks/study': { tab: 'tracks', parent: 'tracks', title: 'الدراسة', render: renderStudy, actions: studyActions },
   'tracks/subject/:id': { tab: 'tracks', parent: 'tracks', title: 'المادة', render: renderSubject, actions: subjectActions },
   'tracks/books': { tab: 'tracks', parent: 'tracks', title: 'الكتب', render: renderBooks, actions: booksActions },
@@ -60,7 +67,8 @@ const ROUTES = {
   'progress/commit': { tab: 'progress', parent: 'progress', title: 'التعهّد', render: renderCommit, actions: commitActions },
   'progress/badges': { tab: 'progress', parent: 'progress', title: 'الأوسمة', render: renderBadges },
   'progress/rewards': { tab: 'progress', parent: 'progress', title: 'المكافآت والعقوبات', render: renderRewards, actions: rewardsActions },
-  settings: { tab: 'settings', title: 'الروتين والإعدادات', render: renderSettings },
+  settings: { tab: 'settings', title: 'روتيني', render: renderMyRoutine, actions: myRoutineActions },
+  'settings/all': { tab: 'settings', parent: 'settings', title: 'الإعدادات', render: renderSettings },
   'settings/routine': { tab: 'settings', parent: 'settings', title: () => (store.state.settings.shift?.enabled ? 'روتيني حسب النوبة' : 'روتيني اليومي'), render: renderRoutine, actions: () => h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'بند جديد', onclick: () => openRoutineItem(routineTab(), null) }, icon('plus', 20)) },
   'settings/sleep': { tab: 'settings', parent: 'settings', title: 'الروتين الثابت والنوم', render: renderSleep },
 };
@@ -70,7 +78,7 @@ const TABS = [
   { id: 'progress', label: 'الإنجاز', icon: 'stats' },
   { id: 'tracks', label: 'المكتبة', icon: 'library' },
   { id: 'plan', label: 'التخطيط', icon: 'plan' },
-  { id: 'settings', label: 'الروتين', icon: 'routine' },
+  { id: 'settings', label: 'روتيني', icon: 'routine' },
 ];
 const FAB_TABS = new Set(['today', 'plan']);
 
@@ -184,6 +192,8 @@ function dayTick() {
   try { closeDays(d); } catch (e) { console.warn(e); }
   // الروتين: منحطّ بنوده بالأيام الجاية حسب النوبة
   try { applyRoutines(d); } catch (e) { console.warn(e); }
+  // التخطيط: اللي ما انعمل من أسبوع خلص بيرجع للصندوق
+  try { rollWeeks(d); } catch (e) { console.warn(e); }
   dailySnapshot(d);
   if (!first) render();
 }
@@ -219,7 +229,7 @@ async function boot() {
       setTimeout(() => toast('نقلنا بياناتك من النسخة القديمة. كل شي محفوظ.', { duration: 6000 }), 900);
     } else if (fresh && !legacy && !driveCfg().connected) {
       // جهاز جديد: يمكن عندك نسخة بدرايف
-      setTimeout(() => toast('عندك نسخة على جوجل درايف؟', { action: 'رجّعها', duration: 9000, onAction: () => go('settings') }), 1500);
+      setTimeout(() => toast('عندك نسخة على جوجل درايف؟', { action: 'رجّعها', duration: 9000, onAction: () => go('settings/all') }), 1500);
     }
   }
   if (!store.state.settings.appStartDay) store.update((s) => { s.settings.appStartDay = logicalToday(); }, { silent: true });
@@ -247,7 +257,7 @@ async function boot() {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { dayTick(); render(); armDrive(); if (current.key === 'today') setTimeout(maybeMorningPrompt, 600); } });
   if (current.key === 'today') setTimeout(maybeMorningPrompt, 1200);
   armDrive();
-  onDriveChange(() => { if (current.key === 'settings' && !sheetOpen()) render(); });
+  onDriveChange(() => { if (current.key === 'settings/all' && !sheetOpen()) render(); });
   if (!hasLocation()) setTimeout(() => locate().then((r) => { if (r) render(); }), 1800);
   else if (store.state.settings.prayer.lastLocCheck !== logicalToday()) locate({ silent: true });
   startReminders();

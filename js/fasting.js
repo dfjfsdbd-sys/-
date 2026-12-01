@@ -12,6 +12,19 @@ export const SUNNAH_SLOTS = [
   { k: 'maghrib_a', name: 'بعد المغرب', rak: 2, prayer: 'maghrib' },
   { k: 'isha_a', name: 'بعد العشاء', rak: 2, prayer: 'isha' },
 ];
+// قبليات مستحبّة (مش من الرواتب الـ12): بتطلع بنافذة الصلاة إذا التزمتها من صفحة السنن
+export const EXTRA_SLOTS = [
+  { k: 'asr_b', name: 'قبل العصر', rak: 4, prayer: 'asr', extra: true },
+  { k: 'maghrib_b', name: 'قبل المغرب', rak: 2, prayer: 'maghrib', extra: true },
+  { k: 'isha_b', name: 'قبل العشاء', rak: 2, prayer: 'isha', extra: true },
+];
+// القبلية لكل صلاة (للتذكير بعد الأذان): المؤكّدة الفجر والظهر
+export const QABLIYYA = { fajr: { rak: 2, strong: true }, dhuhr: { rak: 4, strong: true }, asr: { rak: 4 }, maghrib: { rak: 2 }, isha: { rak: 2 } };
+export function sunnahRemindCfg() {
+  const s = store.state.settings.sunnahRemind || {};
+  return { on: true, min: 5, ...s, prayers: { fajr: true, dhuhr: true, asr: false, maghrib: false, isha: false, ...(s.prayers || {}) } };
+}
+export function setSunnahRemind(patch) { store.update((s) => { s.settings.sunnahRemind = { ...sunnahRemindCfg(), ...patch }; }); }
 export const NAWAFIL = [{ k: 'duha', name: 'الضحى', icon: 'sun' }, { k: 'witr', name: 'الوتر', icon: 'moon' }, { k: 'qiyam', name: 'قيام الليل', icon: 'star' }];
 export function sunnahOn(day) {
   const s = store.state.sunnah?.[day] || {};
@@ -90,8 +103,60 @@ export function qadaAdd(kind, delta, day = logicalToday()) {
     if (kind === 'fast') s.qada.fasts = Math.max(0, (s.qada.fasts || 0) + delta);
     else s.qada.prayers[kind] = Math.max(0, (s.qada.prayers[kind] || 0) + delta);
     s.qada.log = [...(s.qada.log || []).slice(-200), { d: day, kind, delta }];
+    // قضيت صلاة: منشيل أقدم علامة «انضافت لحالها» لهالصلاة، فإذا عدّلت الفايتة بعدين ما بتنقص مرتين
+    if (delta < 0 && kind !== 'fast' && s.qada.auto) {
+      const old = Object.keys(s.qada.auto).filter((mk) => mk.endsWith(`:${kind}`)).sort()[0];
+      if (old) { s.qada.auto = { ...s.qada.auto }; delete s.qada.auto[old]; }
+    }
   });
   if (delta < 0) award(`qada:${day}:${kind}:${(store.state.qada.log || []).length}`, 2, 'قضاء', day);
+}
+/* القضاء التلقائي: «فاتتني» بتزيد القضاء، وإذا رجعت عدّلتها بتنقص */
+export const qadaAutoOn = () => store.state.settings.qadaAuto !== false;
+export function onPrayerChange(day, key, prev, next) {
+  if (!qadaAutoOn() || !QADA_PRAYERS.includes(key) || prev === next) return null;
+  const mk = `${day}:${key}`;
+  if (next === 'missed') {
+    store.update((s) => {
+      s.qada = qd();
+      const keep = addDays(logicalToday(), -90);
+      const auto = Object.fromEntries(Object.entries(s.qada.auto || {}).filter(([k]) => k.slice(0, 10) >= keep));
+      auto[mk] = true;
+      s.qada.auto = auto;
+      s.qada.prayers = { ...s.qada.prayers, [key]: (s.qada.prayers[key] || 0) + 1 };
+      s.qada.log = [...(s.qada.log || []).slice(-200), { d: day, kind: key, delta: 1, auto: true }];
+    });
+    return 'added';
+  }
+  if (prev === 'missed' && store.state.qada?.auto?.[mk]) {
+    store.update((s) => {
+      s.qada = qd();
+      s.qada.auto = { ...s.qada.auto };
+      delete s.qada.auto[mk];
+      s.qada.prayers = { ...s.qada.prayers, [key]: Math.max(0, (s.qada.prayers[key] || 0) - 1) };
+    });
+    return 'removed';
+  }
+  return null;
+}
+// صلوات مبارح اللي ما انسجّلت (منسأل عنها مرة وحدة، وبس إذا إنت عم تسجّل صلواتك عادةً)
+export function unloggedAsk(today = logicalToday()) {
+  if (!qadaAutoOn()) return null;
+  const y = addDays(today, -1);
+  if (store.state.qada?.asked?.[y]) return null;
+  const log = store.state.prayers.log || {};
+  let active = false;
+  for (let i = 1; i <= 8 && !active; i++) { const l = log[addDays(today, -i)]; if (l && QADA_PRAYERS.some((k) => l[k])) active = true; }
+  if (!active) return null;
+  const keys = QADA_PRAYERS.filter((k) => !log[y]?.[k]);
+  return keys.length ? { day: y, keys } : null;
+}
+export function markAsked(day) {
+  store.update((s) => {
+    s.qada = qd();
+    const keep = addDays(logicalToday(), -30);
+    s.qada.asked = { ...Object.fromEntries(Object.entries(s.qada.asked || {}).filter(([d]) => d >= keep)), [day]: true };
+  });
 }
 export const qadaPrayersTotal = () => Object.values(qd().prayers).reduce((a, b) => a + b, 0);
 export function qadaPlanText(today, ramadanDate) {
