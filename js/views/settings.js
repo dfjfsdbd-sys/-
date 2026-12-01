@@ -25,15 +25,6 @@ export function renderSettings(ctx) {
   const rh = routineItems('home').length, rw = routineItems('work').length;
   const slt = sleepTimes(today);
   return h('div', null,
-    h('div', { class: 'rt-links' },
-      h('button', { type: 'button', class: 'rt-link', style: { '--c': '#4cb8d4' }, onclick: () => ctx.open('settings/routine') },
-        h('span', { class: 'ic' }, icon('repeat', 18)),
-        h('b', null, sh.enabled ? 'روتين البيت والشغل' : 'روتيني اليومي'),
-        h('small', null, rh + rw ? (sh.enabled ? `${rh} للبيت · ${rw} للشغل` : `${rh} بنود`) : 'اعمله مرة وحدة وخلّي التطبيق يوزّع')),
-      h('button', { type: 'button', class: 'rt-link', style: { '--c': '#6F86D9' }, onclick: () => ctx.open('settings/sleep') },
-        h('span', { class: 'ic' }, icon('moon', 18)),
-        h('b', null, 'الروتين الثابت والنوم'),
-        h('small', null, `نوم ${time12(fromMin(slt.bed))} · فراغ ${+(freeTotal(today) / 60).toFixed(1)} س`))),
     secTitle('ملفّي والخصوصية', { ic: 'user-shield' }),
     h('div', { class: 'group rows' },
       h('div', { class: 'row' }, h('span', { class: 'row-ic' }, icon('user', 16)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أنا'), h('span', { class: 'row-sub' }, s.gender === 'female' ? 'بيطلع قسم العناية بالمكتبة' : 'بتنحسب السعرات حسبه')),

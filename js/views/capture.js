@@ -5,7 +5,8 @@ import { store, uid } from '../store.js';
 import { parseTask, describeParse } from '../parse.js';
 import { addTask, updateTask, taskById, TAGS, TYPE_ORDER, RECUR_LABEL, setDone, isDoneOn } from '../tasks.js';
 import { logicalToday, PERIODS, PERIOD_SKY, periodsFor, periodOfTime } from '../prayer.js';
-import { dayLabel, addDays, time12, shortDate, WEEKDAYS, WEEK_SHORT, parseISO, fromMin, daysText, tasksText } from '../dates.js';
+import { dayLabel, addDays, time12, shortDate, WEEKDAYS, WEEK_SHORT, parseISO, fromMin, daysText, tasksText, countText } from '../dates.js';
+import { addShop, SHOP_WHERE } from '../shopping.js';
 import { tintHex } from '../icons.js';
 import { SHIFT_RULES } from '../shifts.js';
 import { allAdhkarLists, adhkarSettings } from '../worship.js';
@@ -110,7 +111,32 @@ export function openTaskForm(id, preset = {}) {
           const tg = TAGS[k];
           return h('button', { type: 'button', class: `ty${f.type === k ? ' on' : ''}`, style: { '--c': tintHex(tg.tint) }, onclick: () => setType(k) },
             h('span', { class: 'ty-ic' }, icon(tg.icon, 20)), h('span', { class: 'ty-nm' }, tg.name));
-        })));
+        }),
+        // المشتريات: مش مهمة عادية — قائمة أغراض للبيت أو للشغل
+        editing ? null : h('button', { type: 'button', class: `ty${f.type === 'buy' ? ' on' : ''}`, style: { '--c': '#e8c46a' }, onclick: () => setType('buy') },
+          h('span', { class: 'ty-ic' }, icon('basket-shopping', 20)), h('span', { class: 'ty-nm' }, 'مشتريات'))));
+    }
+    // نافذة المشتريات: كل غرض بسطر، وبتختار لوين
+    function shopForm() {
+      if (f.shopWhere == null) f.shopWhere = preset.shopWhere || 'home';
+      const lines = () => (f.shopText || '').split('\n').map((x) => x.trim()).filter(Boolean);
+      const btn = h('button', { type: 'button', class: 'btn block', onclick: () => {
+        const n = addShop(lines(), f.shopWhere);
+        if (!n) { toast('اكتب غرض واحد عالأقل.', { kind: 'warn' }); return; }
+        haptic('success'); close();
+        toast(`انضاف ${countText(n, ['غرض واحد', 'غرضين', 'أغراض', 'غرض'])} لـ«${SHOP_WHERE[f.shopWhere].title}»`);
+      } }, icon('plus', 15), 'أضف');
+      const label = () => { const n = lines().length; btn.lastChild.textContent = n ? `أضف ${countText(n, ['غرض واحد', 'غرضين', 'أغراض', 'غرض'])}` : 'أضف'; };
+      const area = h('textarea', { rows: 4, placeholder: 'كل غرض بسطر — متل:\nدوا غسيل\nمعجون أسنان', 'data-autofocus': true, oninput: (e) => { f.shopText = e.target.value; label(); } }, f.shopText || '');
+      const where = h('div', { class: 'shop-where' }, Object.entries(SHOP_WHERE).map(([k, w]) => h('button', { type: 'button', class: f.shopWhere === k ? 'on' : '', onclick: () => { f.shopWhere = k; haptic('select'); [...where.children].forEach((b, i) => b.classList.toggle('on', Object.keys(SHOP_WHERE)[i] === k)); hint.textContent = whereHint(k); } }, icon(w.icon, 15), w.name)));
+      const whereHint = (k) => (k === 'home' ? 'بتطلع بصفحة المهام وإنت بالبيت' : k === 'work' ? `بتطلع وإنت بالشغل، وقبل الشغل بيومين` : 'بتطلع كل يوم لحد ما تشتريها');
+      const hint = h('p', { class: 'field-hint', style: { marginTop: '6px' } }, whereHint(f.shopWhere));
+      setTimeout(label, 0);
+      return [
+        h('div', { class: 'f-row' }, h('label', { class: 'f-label' }, 'شو بدك تشتري؟ (كل غرض بسطر)'), area),
+        h('div', { class: 'f-row' }, h('label', { class: 'f-label' }, 'لوين؟'), where, hint),
+        h('div', { class: 'am-sticky' }, btn),
+      ];
     }
     function libraryArea() {
       if (f.type === 'general' || f.type === 'break') return null;
@@ -328,6 +354,12 @@ export function openTaskForm(id, preset = {}) {
       fill(actBox, actions());
     }
     function render() {
+      if (f.type === 'buy') {
+        fill(body, [h('div', { class: 'am-title' },
+          h('h3', null, icon('basket-shopping', 14), 'مشتريات', h('button', { type: 'button', class: 'am-x', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 16))),
+          h('small', null, 'قائمة أغراض بتطلع بصفحة المهام بالوقت المناسب')), typeGrid(), shopForm()]);
+        return;
+      }
       const keepScroll = body.closest('.sheet')?.scrollTop || 0;
       headBox = h('div'); whenEl = h('div'); actBox = h('div');
       fill(body, [headBox, typeGrid(), libraryArea(), titleRow(), whenEl, durRow(), moreFold(), actBox]);

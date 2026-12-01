@@ -4,7 +4,7 @@ import { store } from '../store.js';
 import { logicalToday, PRAYERS, PRAYER_NAMES, PERIOD_SKY } from '../prayer.js';
 import { tasksOn, isDoneOn, sortTasks, dayTaskStats } from '../tasks.js';
 import { longDate, hijriDate, dayLabel, addDays, pagesText } from '../dates.js';
-import { prayerOn, PRAYER_STATUS, allAdhkarLists, adhkarDone, setAdhkarDone, adhkarSettings, pagesReadOn } from '../worship.js';
+import { prayerOn, setPrayer, PRAYER_STATUS, allAdhkarLists, adhkarDone, setAdhkarDone, adhkarSettings, pagesReadOn } from '../worship.js';
 import { activeHabits, habitScore, habitOk, scoreLabel, passThreshold } from '../habits.js';
 import { dayDetail, inCommitment, setExplicit, invalidateDay, verdictPct } from '../commit.js';
 import { shiftOn, SHIFT_NAMES } from '../shifts.js';
@@ -48,6 +48,17 @@ export function openDaySheet(day) {
               if (x.kind === 'habit') { openHabitLog(day, x.id); return; }
               if (x.kind === 'adhkar') { setAdhkarDone(day, x.id.slice(7), !x.ok); if (past) invalidateDay(day); return; }
               if (x.kind === 'quran') { openQuranLog(day); return; }
+              // الصلوات: منسجّل بسجلّ الصلوات نفسه (نفس الدوائر فوق)، مش علامة لحالها
+              if (x.kind === 'prayers') {
+                setExplicit(day, x.id, null);
+                if (x.ok) { toast('عدّل كل صلاة من الدوائر فوق'); return; }
+                for (const k of PRAYERS) if (!prayerOn(day, k)) setPrayer(day, k, 'ontime');
+                if (past) invalidateDay(day);
+                haptic('success');
+                const left = PRAYERS.filter((k) => prayerOn(day, k) === 'missed').length;
+                toast(left ? `انعلّمت الباقية «بوقتها» — في ${left === 1 ? 'صلاة فايتة' : `${left} صلوات فايتة`} ما غيّرناها` : 'انعلّمت الصلوات «بوقتها» — عدّل أي وحدة من فوق');
+                return;
+              }
               setExplicit(day, x.id, !x.ok);
             },
           }, icon('check', 15, { stroke: 2.6 })),

@@ -1,11 +1,7 @@
-// الصيام والقضاء والسنن: تقويم الشهر بالأيام اللي صمتها والسنن الجاية، عدّاد القضاء، والسنن الرواتب والنوافل
+// الصيام: تقويم الشهر بالأيام اللي صمتها والسنن الجاية، والتذكير، وقضاء الصيام
 import { h, icon, toast, haptic, toggleRow } from '../ui.js';
-import { MONTHS, WEEK_SHORT, WEEK_START, daysInMonth, iso, shortDate, dayLabel, hijriDate } from '../dates.js';
-import { PRAYER_NAMES } from '../prayer.js';
-import {
-  SUNNAH_SLOTS, NAWAFIL, sunnahOn, toggleSunnahSlot, rakaatOn, sunnahStreak, fastingCfg, setFastingCfg, fastInfo, fastedOn, setFasted,
-  upcomingFasts, monthFasts, QADA_PRAYERS, qada, qadaAdd, qadaPrayersTotal, qadaPlanText,
-} from '../fasting.js';
+import { MONTHS, WEEK_SHORT, WEEK_START, daysInMonth, iso, shortDate, dayLabel, hijriDate, daysText } from '../dates.js';
+import { fastingCfg, setFastingCfg, fastInfo, fastedOn, setFasted, upcomingFasts, monthFasts, qada, qadaAdd, qadaPlanText } from '../fasting.js';
 import { nextRamadan } from '../events.js';
 import { secTitle } from './components.js';
 
@@ -35,10 +31,7 @@ export function renderFasting(ctx) {
   const up = upcomingFasts(today, 4);
   const q = qada();
   const ram = nextRamadan(today);
-  const plan = qadaPlanText(today, ram);
-  const sn = sunnahOn(today);
-  const rk = rakaatOn(today);
-  const streak = sunnahStreak(today);
+  const fastPlan = qadaPlanText(today, ram).find((x) => x.startsWith('صيام')) || '';
   return h('div', { class: 'fs-page' },
     secTitle(`الصيام — ${MONTHS[m - 1]}`, { ic: 'moon', count: monthFasts(mk) ? `صمت ${monthFasts(mk)}` : null }),
     h('div', { class: 'group fs-cal' },
@@ -60,15 +53,11 @@ export function renderFasting(ctx) {
       toggleRow({ title: 'عرفة وعاشوراء والست من شوال', checked: c.special, onChange: (v) => setFastingCfg({ special: v }) }),
       toggleRow({ title: 'ذكّرني الليلة اللي قبل', sub: 'الساعة 9 بالليل — «بكرة صيام، لا تنسى السحور»', checked: c.remind !== false, onChange: (v) => setFastingCfg({ remind: v }) })),
 
-    secTitle('القضاء', { ic: 'rotate-left', count: qadaPrayersTotal() + q.fasts ? `${qadaPrayersTotal()} صلاة · ${q.fasts} يوم` : null }),
+    // قضاء الصيام بس (قضاء الصلوات صار بصفحة الصلوات، والسنن إلها صفحة)
+    secTitle('قضاء الصيام', { ic: 'rotate-left', count: q.fasts ? daysText(q.fasts) : null }),
     h('div', { class: 'group fs-qada' },
-      QADA_PRAYERS.map((k) => qRow(PRAYER_NAMES[k], 'mosque', q.prayers[k] || 0, (d) => qadaAdd(k, d))),
-      qRow('صيام', 'utensils', q.fasts || 0, (d) => qadaAdd('fast', d), 'fast'),
-      plan.length ? h('div', { class: 'row-note' }, plan.join(' · ')) : h('div', { class: 'row-note' }, 'إذا عليك قضاء، زيد العدد بـ+ وكل ما تقضي اضغط −.')),
-
-    secTitle('السنن اليوم', { ic: 'star', count: `${rk} من 12 ركعة${streak ? ` · ${streak} أيام كاملة` : ''}` }),
-    h('div', { class: 'fs-sn' }, SUNNAH_SLOTS.map((sl) => h('button', { type: 'button', class: sn[sl.k] ? 'on' : '', onclick: () => { const on = toggleSunnahSlot(today, sl.k); haptic(on ? 'success' : 'select'); } }, h('b', { class: 'num' }, String(sl.rak)), sl.name))),
-    h('div', { class: 'chips fs-naw' }, NAWAFIL.map((n) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(Boolean(sn[n.k])), onclick: () => { toggleSunnahSlot(today, n.k); haptic('select'); } }, icon(n.icon, 12), n.name))));
+      qRow('أيام عليك', 'utensils', q.fasts || 0, (d) => qadaAdd('fast', d), 'fast'),
+      h('div', { class: 'row-note' }, fastPlan || 'إذا عليك أيام من رمضان، زيد العدد بـ+ وكل ما تقضي يوم اضغط −.')));
 }
 function qRow(name, ic, n, change, kind) {
   return h('div', { class: 'fs-q' },

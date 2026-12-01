@@ -18,16 +18,17 @@ import { openEventForm } from './eventform.js';
 import { openWeekReview, reviewDone } from './review.js';
 import { openActions } from '../ui.js';
 import { renderProjectsInline } from './projects.js';
+import { weekView } from './planweek.js';
+import { bagList } from '../bag.js';
+import { openBag } from './bag.js';
 
 let mode = 'week';
 // فتح التخطيط على قسم معيّن (مثلاً «المشاريع» من المكتبة)
 export function setPlanMode(m) { mode = m; }
-let weekStart = null;
 let month = null;
 
 export function renderPlan(ctx) {
   const today = ctx.today;
-  if (!weekStart) weekStart = weekStartOf(today);
   if (!month) month = today.slice(0, 7);
   const root = h('div', { class: 'plan' });
   root.append(h('header', { class: 'page-head' }, h('h1', null, 'التخطيط'),
@@ -42,63 +43,7 @@ export function renderPlan(ctx) {
 }
 export function planActions() { return null; }
 
-/* ---------- الأسبوع ---------- */
-function weekView(ctx, today) {
-  const days = weekDates(weekStart);
-  const isThis = weekStart === weekStartOf(today);
-  let total = 0, done = 0, commitDone = 0, commitDays = 0;
-  for (const d of days) {
-    const st = dayTaskStats(d, today); total += st.total; done += st.done;
-    if (commitActive()) { const v = dayVerdict(d); if (v !== 'future') { commitDays += 1; if (v === 'done') commitDone += 1; } }
-  }
-  const pts = pointsBetween(days[0], days[6]);
-  const ex = examsBetween(days[0], days[6]);
-  return h('div', null,
-    h('div', { class: 'wk-nav' },
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'الأسبوع السابق', onclick: () => { weekStart = addDays(weekStart, -7); ctx.refresh(); } }, icon('chevR', 20)),
-      h('button', { type: 'button', class: 'wk-label', onclick: () => { weekStart = weekStartOf(today); ctx.refresh(); } }, h('b', null, weekLabel(weekStart)), h('small', null, isThis ? 'هذا الأسبوع' : weekStart > today ? 'جاي' : 'مضى')),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'الأسبوع الجاي', onclick: () => { weekStart = addDays(weekStart, 7); ctx.refresh(); } }, icon('chevL', 20))),
-    h('div', { class: 'wk-summary' },
-      ring(total ? done / total : 0, 58, { stroke: 5, label: total ? `${Math.round((done / total) * 100)}%` : '—' }),
-      h('div', { class: 'wk-stats' },
-        h('div', null, h('b', { class: 'num' }, `${done}/${total}`), h('small', null, 'مهام')),
-        commitActive() ? h('div', null, h('b', { class: 'num' }, `${commitDone}/${commitDays || 0}`), h('small', null, 'أيام تعهّد')) : null,
-        h('div', null, h('b', { class: 'num gold-text' }, `${pts}`), h('small', null, 'نقطة')))),
-    weekStart <= today ? h('button', { type: 'button', class: `rv-open${reviewDone(weekStart) ? ' done' : ''}`, onclick: () => openWeekReview(weekStart) },
-      icon(reviewDone(weekStart) ? 'check' : 'calendar-check', 14), reviewDone(weekStart) ? 'راجعت هالأسبوع — افتح المراجعة' : 'مراجعة الأسبوع: أرقامك، وين قصّرت، والجاي', icon('chevL', 12)) : null,
-    ex.length ? h('div', { class: 'group rows', style: { marginTop: '10px' } }, ex.map((e) => examRow(e, today))) : null,
-    h('div', { class: 'wk-days' }, days.map((d) => dayCard(ctx, d, today))));
-}
-
-function examRow(e, today) {
-  const n = daysBetween(today, e.date);
-  return h('button', { type: 'button', class: 'row', onclick: () => openExam(e.id) },
-    badge('grad', 'sky', 36),
-    h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `${e.kindLabel}: ${e.subjectName}`), h('span', { class: 'row-sub' }, `${dayLabel(e.date, today)}${e.time ? ` ${time12(e.time)}` : ''} — ${e.lectures} محاضرة`)),
-    h('span', { class: `pill ${n <= 3 ? 'warn' : 'accent'}` }, n >= 0 ? inDaysText(n) : 'مضى'));
-}
-
-function dayCard(ctx, d, today) {
-  const list = sortTasks(tasksOn(d), d);
-  const st = dayTaskStats(d, today);
-  const sh = shiftOn(d);
-  const past = d < today;
-  const v = commitActive() ? dayVerdict(d) : 'future';
-  const pd = past ? prayersDone(d) : null;
-  return h('section', { class: `day-card${d === today ? ' today' : ''}${past ? ' past' : ''}${sh ? ` sh-${sh.kind}` : ''}` },
-    h('button', { type: 'button', class: 'dc-head', onclick: () => openDaySheet(d) },
-      h('span', { class: 'dc-date' }, h('b', { class: 'num' }, String(parseISO(d).getDate())), h('small', null, WEEKDAYS[parseISO(d).getDay()])),
-      h('span', { class: 'dc-info' },
-        h('span', null, d === today ? h('span', { class: 'pill accent' }, 'اليوم') : null, sh ? h('span', { class: `pill ${sh.kind === 'work' ? 'warn' : 'good'}` }, icon(sh.kind === 'work' ? 'briefcase' : 'house', 11), SHIFT_NAMES[sh.kind]) : null,
-          v === 'done' ? h('span', { class: 'pill good' }, icon('check', 11), 'تعهّد') : v === 'broken' ? h('span', { class: 'pill bad' }, 'تعهّد ناقص') : null,
-          pd != null ? h('span', { class: 'pill' }, icon('mosque', 11), `${pd}/5`) : null),
-        st.total ? bar(st.done / st.total, { cls: `thin ${st.done === st.total ? 'good' : ''}` }) : null),
-      h('span', { class: 'dc-count num' }, st.total ? `${st.done}/${st.total}` : '')),
-    eventsOn(d).length ? h('div', { class: 'dc-evs' }, eventsOn(d).map((e) => h('button', { type: 'button', class: 'dc-ev', style: { '--c': evColor(e) }, onclick: () => openEv(e) }, icon((EVENT_KINDS[e.kind] || EVENT_KINDS.other).icon, 11), e.title, e.time ? h('small', null, time12(e.time)) : null))) : null,
-    list.length ? h('div', { class: 'trows' }, list.slice(0, 6).map((t) => taskRow(t, d, { onOpen: (x) => openTaskSheet(x.id, d), today, compact: true }))) : null,
-    list.length > 6 ? h('button', { type: 'button', class: 'dc-more', onclick: () => openDaySheet(d) }, `+${list.length - 6} كمان`) : null,
-    past ? null : h('button', { type: 'button', class: 'dc-add', onclick: () => openCapture({ date: d }) }, icon('plus', 15), 'أضف'));
-}
+/* ---------- الأسبوع: بملفه لحاله (planweek.js) ---------- */
 
 /* ---------- الشهر: الأحداث بأسمائها، والنوبات، ولوح اليوم تحت ---------- */
 let selDay = null;
@@ -204,39 +149,6 @@ function yearView(ctx, today) {
     })) : h('div', { class: 'group' }, h('div', { class: 'empty small' }, h('p', null, 'ما في أحداث كبيرة جاية. أضف مناسبة أو سفر أو امتحان.'))));
 }
 
-/* ---------- قائمة التجهيز قبل النوبة ---------- */
-export function ensureDefaultChecklist() {
-  if ((store.state.checklists || []).length) return store.state.checklists[0];
-  const c = { id: uid('cl'), name: 'أغراض الشغل', trigger: 'beforeWork', items: [], runs: {} };
-  store.update((s) => { s.checklists.push(c); });
-  return c;
-}
-export function openChecklistRun(id, day = logicalToday()) {
-  if (!id) id = ensureDefaultChecklist().id;
-  openSheet('جهّز قبل الشغل', (body, close, { setTitle }) => {
-    let editing = false;
-    function render() {
-      const c = store.state.checklists.find((x) => x.id === id);
-      if (!c) { close(); return; }
-      setTitle(c.name);
-      const work = nextShiftStart(day, 'work');
-      const runKey = work || day;
-      const run = c.runs?.[runKey] || {};
-      const done = c.items.filter((i) => run[i.id]).length;
-      const toggle = (iid) => { store.update((s) => { const x = s.checklists.find((y) => y.id === id); x.runs = x.runs || {}; x.runs[runKey] = { ...(x.runs[runKey] || {}), [iid]: !run[iid] }; }); haptic('select'); render(); };
-      const input = h('input', { type: 'text', placeholder: 'أضف غرض (مثلاً: الأوراق، الشاحن، الدوا)', onkeydown: (e) => { if (e.key === 'Enter' && e.target.value.trim()) { const v = e.target.value.trim(); store.update((s) => { s.checklists.find((y) => y.id === id).items.push({ id: uid('ci'), text: v }); }); render(); } } });
-      fill(body, [
-        h('p', { class: 'hint' }, work ? `نوبة الشغل الجاية ${dayLabel(work, logicalToday())} — جهّزت ${done} من ${c.items.length}` : 'فعّل النوبات من الروتين مشان القائمة تطلع لحالها قبل كل نوبة.'),
-        c.items.length ? h('div', { class: 'rows sheet-rows' }, c.items.map((i) => h('div', { class: 'row' },
-          h('button', { type: 'button', class: `tcheck${run[i.id] ? ' on' : ''}`, onclick: () => toggle(i.id) }, icon('check', 15, { stroke: 2.6 })),
-          h('span', { class: `row-main${run[i.id] ? ' dim' : ''}`, onclick: () => toggle(i.id) }, i.text),
-          editing ? h('button', { type: 'button', class: 'icon-btn ghost small', 'aria-label': 'شيل', onclick: () => { store.update((s) => { const x = s.checklists.find((y) => y.id === id); x.items = x.items.filter((z) => z.id !== i.id); }); render(); } }, icon('trash', 16)) : null))) : null,
-        h('div', { class: 'rows sheet-rows' }, h('div', { class: 'row' }, icon('plus', 18), input)),
-        h('div', { class: 'two' },
-          h('button', { type: 'button', class: 'btn secondary', onclick: () => { editing = !editing; render(); } }, editing ? 'خلصت تعديل' : 'عدّل'),
-          h('button', { type: 'button', class: 'btn', onclick: () => close() }, done === c.items.length && c.items.length ? 'كله جاهز' : 'تمام')),
-      ]);
-    }
-    render();
-  });
-}
+/* ---------- قائمة التجهيز قبل النوبة: صارت بملفها (bag.js) ---------- */
+export function ensureDefaultChecklist() { return bagList(); }
+export function openChecklistRun(id, day = logicalToday()) { openBag(day); }

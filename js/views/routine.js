@@ -3,7 +3,7 @@
 import { h, icon, fill, openSheet, toast, haptic, openTimePicker, stepper } from '../ui.js';
 import { store } from '../store.js';
 import { logicalToday, PERIODS, PERIOD_SKY, PERIOD_SHORT, periodsFor } from '../prayer.js';
-import { addDays, WEEKDAYS, WEEK_SHORT, WEEK_START, parseISO, time12, fromMin } from '../dates.js';
+import { addDays, WEEKDAYS, WEEK_SHORT, WEEK_START, parseISO, time12, fromMin, tasksText } from '../dates.js';
 import { TAGS } from '../tasks.js';
 import { tintHex } from '../icons.js';
 import { SHIFT_NAMES } from '../shifts.js';
@@ -13,6 +13,7 @@ import {
   saveRoutineItem, deleteRoutineItem, restoreRoutineItem, copyRoutine, routineTasksOn,
 } from '../routine.js';
 import { secTitle } from './components.js';
+import { freeTotal } from '../sleep.js';
 
 let tab = null;
 export const routineTab = () => (shiftsEnabled() ? tab || 'home' : 'home');
@@ -63,6 +64,7 @@ export function renderRoutine(ctx) {
     })) : h('div', { class: 'rt-empty' }, icon(KIND_IC[tab], 22),
       h('b', null, shifts ? `ما في بنود لـ${tab === 'home' ? 'أيام البيت' : 'أيام الشغل'} لسّا` : 'ما عملت روتينك لسّا'),
       h('small', null, tab === 'work' ? 'بأيام الشغل خلّيه أخف: ورد صغير ومحاضرة وحدة مثلاً.' : 'مثلاً: محاضرتين بالصباح، 20 صفحة بعد العصر، حلقة فقه نفس بعد المغرب.')),
+    !list.length ? suggestCard(ctx, tab, today) : null,
     h('div', { class: 'rt-adds' },
       h('button', { type: 'button', class: 'addl', onclick: () => openRoutineItem(tab, null) }, icon('plus', 13), shifts ? `بند ${tab === 'home' ? 'للبيت' : 'للشغل'}` : 'بند جديد'),
       shifts && !list.length && routineItems(other).length ? h('button', { type: 'button', class: 'addl ghost', onclick: () => { const n = copyRoutine(other, tab); toast(`انسخت ${routineItems(tab).length} بنود${n ? ` · انضافت ${n} مهام` : ''} — عدّلها على كيفك`); } }, icon('copy', 13), `انسخ روتين ${tab === 'home' ? 'الشغل' : 'البيت'} كبداية`) : null),
@@ -78,6 +80,57 @@ export function renderRoutine(ctx) {
       return h('span', { class: `rw ${shifts ? k : ''}` }, h('small', null, WEEK_SHORT[parseISO(d).getDay()]), h('b', { class: 'num' }, String(parseISO(d).getDate())), h('em', null, n ? `${n}` : '—'));
     })),
     h('p', { class: 'rt-foot' }, 'المهمة اللي بتحذفها من يومها ما بترجع. وأي تعديل بالروتين بيمشي من بكرة.'));
+}
+
+/* ---------- «ابدأ من اقتراح»: روتين جاهز من مكتبتك (البيت أتقل، الشغل أخف) ---------- */
+const SUGG_OFF = 'manz:rtSuggOff';
+const suggOff = (k) => { try { return (localStorage.getItem(SUGG_OFF) || '').split(',').includes(k); } catch { return false; } };
+const suggSel = { home: null, work: null };
+function suggestFor(kind) {
+  const s = store.state;
+  const book = (s.books || []).find((b) => b.mode === 'pages' && !b.seriesId && (!b.totalPages || (b.pagesRead || 0) < b.totalPages));
+  const self = (s.series || []).find((x) => x.kind === 'self' && (x.episodes || []).some((e) => !e.done));
+  const lect = (s.subjects || []).some((x) => !x.archived && (x.lectures || []).some((l) => !l.done && (l.mastery || 0) < 100));
+  const out = [];
+  if (kind === 'home') {
+    if (lect) out.push({ key: 'study', type: 'study', itemId: AUTO_SUBJECT, count: 2, period: 'morning', estimate: 90 });
+    if (book) out.push({ key: 'book', type: 'book', itemId: book.id, pages: 15, period: 'asr', estimate: 25 });
+    if (self) out.push({ key: 'self', type: 'self', itemId: self.id, count: 1, period: 'maghrib', estimate: 40 });
+  } else if (self) out.push({ key: 'self', type: 'self', itemId: self.id, count: 1, period: 'isha', estimate: 40 });
+  return out;
+}
+function suggestCard(ctx, kind, today) {
+  if (suggOff(kind)) return null;
+  const list = suggestFor(kind);
+  if (!list.length) return null;
+  if (!suggSel[kind]) suggSel[kind] = new Set(list.map((x) => x.key));
+  const sel = suggSel[kind];
+  const d = addDays(today, 1);
+  let free = 0;
+  try { free = freeTotal(d, { kind }); } catch { /* */ }
+  return h('div', { class: 'rt-sug' },
+    h('div', { class: 'rt-sgt' }, icon('wand-magic-sparkles', 12), 'ابدأ من اقتراح'),
+    h('b', null, kind === 'work' ? `يوم بالشغل (فراغك ${+(free / 60).toFixed(1)} س)` : `يوم بالبيت (فراغك ${+(free / 60).toFixed(1)} س)`),
+    h('small', null, 'من موادك وكتبك وسلاسلك — شيل اللي ما بدك ياه، وبعدين بتعدّل أي بند'),
+    list.map((x) => {
+      const on = sel.has(x.key);
+      const tg = TAGS[x.type] || TAGS.general;
+      return h('button', { type: 'button', class: `rt-sgi${on ? ' on' : ''}`, style: { '--c': itemColor(x) }, onclick: () => { if (on) sel.delete(x.key); else sel.add(x.key); ctx.refresh(); } },
+        h('span', { class: 'rt-sgc' }, on ? icon('check', 10) : null),
+        h('span', { class: 'ic' }, icon(tg.icon, 13)),
+        h('span', { class: 'in' }, itemLabel(x)),
+        h('span', { class: 'when', style: { '--sk': PERIOD_SKY[x.period] } }, PERIOD_SHORT[x.period]));
+    }),
+    h('p', { class: 'rt-sgn' }, icon('book-quran', 11), 'ورد القرآن بيطلع لحاله كل يوم من صفحة القرآن، ما بدّه بند.'),
+    h('div', { class: 'rt-sga' },
+      h('button', { type: 'button', onclick: () => { try { localStorage.setItem(SUGG_OFF, [...new Set([...(localStorage.getItem(SUGG_OFF) || '').split(',').filter(Boolean), kind])].join(',')); } catch { /* */ } ctx.refresh(); } }, 'بعمله بإيدي'),
+      h('button', { type: 'button', class: 'y', disabled: sel.size ? null : true, onclick: () => {
+        const chosen = list.filter((x) => sel.has(x.key));
+        let n = 0;
+        for (const x of chosen) { const { key, ...f } = x; n += saveRoutineItem(kind, newRoutineItem(kind, f)) || 0; }
+        haptic('success');
+        toast(`انضافوا ${chosen.length === 1 ? 'بند' : chosen.length === 2 ? 'بندين' : `${chosen.length} بنود`} لروتين ${kind === 'work' ? 'الشغل' : 'البيت'}${n ? ` · ${tasksText(n)} بالأيام الجاية` : ''}`);
+      } }, `ضيفهم لروتين ${kind === 'work' ? 'الشغل' : 'البيت'}`)));
 }
 
 /* ---------- نافذة البند ---------- */

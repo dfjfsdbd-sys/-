@@ -1,7 +1,7 @@
 // صفحة المهام: فوق «مدار اليوم» (إنت هلّق، الصلاة الجاية، الصلوات الخمس، مقياس البركة)،
 // وبعدها كل مهام اليوم بمحطاتها مرتّبة بالوقت — ومهام التعهّد جوّاتها بعلامة.
 // تحت: ملخّص التعهّد، المنجز، صندوق التراكم، وبكرة.
-import { h, icon, toast, haptic, fill, swipeable, openActions } from '../ui.js';
+import { h, icon, toast, haptic, fill, swipeable, openActions, openPicker } from '../ui.js';
 import { store } from '../store.js';
 import { logicalToday, periodsFor, adhanFor, currentPeriod, nextPrayer, nowMinOfLogical, PERIODS, PRAYERS, PRAYER_NAMES, PERIOD_SKY, hasLocation } from '../prayer.js';
 import { tasksOn, overdue, inbox, deadlines, isDoneOn, setDone, moveTask, periodOf, TAGS, RECUR_LABEL, addTask } from '../tasks.js';
@@ -29,6 +29,12 @@ import { fastInfo, fastedOn, setFasted } from '../fasting.js';
 import { duasFor } from './duas.js';
 import { suggestionsFor, fillPlan } from '../suggest.js';
 import { careDue } from '../care.js';
+import { shopGroupsFor, toggleShop, removeShop, addShop, pruneShop, shopPlace, setShopPlace, shopHiddenToday, hideShopToday } from '../shopping.js';
+import { todayCardItems, sunnaDone, toggleSunna, sunanPlace, setSunanPlace, sunanHiddenToday, hideSunanToday } from '../sunan.js';
+import { WHEN_LABEL } from '../data/sunan.js';
+import { openQadaSheet } from './prayers.js';
+import { bagState, qtyOf, toggleBagItem, bagPlace, setBagPlace, bagHiddenToday, hideBagToday } from '../bag.js';
+import { openBag, leaveText } from './bag.js';
 import { openCareRoutine } from './care.js';
 
 let doneOpen = false;
@@ -215,11 +221,7 @@ function alerts(today) {
       out.push(row(k.color, k.name, e.title, `${when}${e.time ? ` ${time12(e.time)}` : ''}`, () => openEventForm(e.id)));
     }
   }
-  const sh = shiftSummary(today);
-  if (sh && sh.kind === 'home' && sh.daysLeft != null && sh.daysLeft <= 1) {
-    const lists = (store.state.checklists || []).filter((c) => c.trigger !== 'none');
-    out.push(row('var(--warn)', 'الشغل', sh.daysLeft === 0 ? 'اليوم آخر يوم بالبيت — جهّز أغراضك' : 'بكرة آخر يوم بالبيت — جهّز أغراضك', null, () => openChecklistRun(lists[0]?.id, today)));
-  }
+  // أغراض الشغل صارت قائمة بتنطوي بالمحطات (يوم التجهيز ومبارحه) بدل هالتنبيه
   const dl = deadlines(today, 3).filter((t) => !t.date || t.date > today);
   if (dl.length) out.push(row('var(--gold)', 'موعد', dl.length === 1 ? dl[0].title : `${dl.length} مهام موعدها النهائي قريب`, dl.length === 1 ? (dl[0].due === today ? 'اليوم' : `قبل ${shortDate(dl[0].due)}`) : 'خلال 3 أيام', () => openTaskForm(dl[0].id)));
   // أوقات الدعاء: بين الأذان والإقامة، وآخر ساعة يوم الجمعة
@@ -231,7 +233,7 @@ function alerts(today) {
     const mg = toMin(adhanFor(today).maghrib);
     if (now >= mg - 60 && now < mg) out.push(row('var(--c-god)', 'دعاء', 'آخر ساعة يوم الجمعة — ادعُ بحاجتك', duasFor('friday').length ? `${duasFor('friday').length} أدعية` : null, goDuas));
   }
-  if (!hasLocation()) out.push(h('div', { class: 'loc-note' }, icon('pin', 11), 'أوقات الصلاة تقريبية — اسمح بتحديد الموقع من الروتين'));
+  if (!hasLocation()) out.push(h('div', { class: 'loc-note' }, icon('pin', 11), 'أوقات الصلاة تقريبية — اسمح بتحديد الموقع من الإعدادات (روتيني ← ⚙)'));
   return out.length ? [h('div', { class: 'al-wrap' }, out)] : [];
 }
 
@@ -250,9 +252,11 @@ function stations(today, items) {
       h('button', { type: 'button', class: 'tip-x', 'aria-label': 'فهمت', onclick: () => { try { localStorage.setItem(TIP_KEY, '1'); } catch { /* */ } tip.remove(); } }, icon('close', 12)));
     wrap.append(tip);
   }
-  if (commitActive() && items.some((x) => x.core)) {
-    wrap.append(h('div', { class: 'cm-legend' }, h('span', { class: 'cm ess' }, icon('seedling', 10), 'تعهّد'), 'شرط أساسي', h('span', { class: 'cm' }, icon('seedling', 10), 'تعهّد'), 'شرط ثانوي'));
-  }
+  // شرح «تعهّد أساسي/ثانوي» صار بصفحة التعهّد بس — هون العلامة الصغيرة على المهمة بتكفي
+  // المشتريات «لحالها»: فوق المحطات
+  if (shopPlace() === 'alone') { const sc = shopCards(today); if (sc) wrap.append(h('div', { class: 'shp-alone' }, sc)); }
+  if (sunanPlace() === 'alone') { const sc = sunanCard(today); if (sc) wrap.append(h('div', { class: 'shp-alone' }, h('div', { class: 'shp-wrap' }, sc))); }
+  if (bagPlace() === 'alone') { const bc = bagCard(today); if (bc) wrap.append(h('div', { class: 'shp-alone' }, h('div', { class: 'shp-wrap' }, bc))); }
   let suggShown = false;
   PERIODS.forEach((k, i) => {
     const list = sortItems(items.filter((x) => x.station === k && !x.done && !x.skipped));
@@ -274,11 +278,16 @@ function stations(today, items) {
     if (late) badges.push(h('span', { class: 'late-badge' }, `فات وقتها · ${late}`));
     if (!past && list.length && free >= 0.5) badges.push(h('span', { class: 'free-badge' }, `فراغ ${free >= 10 ? Math.round(free) : free.toFixed(1)} س`));
     if (k === 'isha' && !past) { const sl = sleepTimes(today); badges.push(h('button', { type: 'button', class: 'bed-badge', onclick: () => { location.hash = '#/settings/sleep'; } }, icon('moon', 10), `النوم ${time12(fromMin(sl.bed))}`)); }
-    const block = h('section', { class: `st3${now ? ' now' : ''}${past ? ' past' : ''}${late ? ' late' : ''}${list.length ? '' : ' empty'}`, style: { '--sk': PERIOD_SKY[k] } },
+    const shops = shopPlace() === k ? shopCards(today) : null;
+    const sunCard = sunanPlace() === k ? sunanCard(today) : null;
+    const bagC = bagPlace() === k ? bagCard(today) : null;
+    const sun = sunCard || bagC ? h('div', { class: 'shp-wrap' }, sunCard, bagC) : null;
+    const block = h('section', { class: `st3${now ? ' now' : ''}${past ? ' past' : ''}${late ? ' late' : ''}${list.length || shops || sun ? '' : ' empty'}`, style: { '--sk': PERIOD_SKY[k] } },
       h('div', { class: 'st3-h' },
         h('span', { class: 'st3-dot' }), h('span', { class: 'st3-nm' }, STATION_NAMES[k]), prChip, ...badges,
         h('button', { type: 'button', class: 'st3-tm', onclick: () => openCapture({ date: today, period: k }), 'aria-label': `أضف مهمة ${STATION_NAMES[k]}` }, `${time12(fromMin(p[k].from))} — ${time12(fromMin(p[k].to))}`)),
-      list.length ? h('div', { class: 'st3-list' }, list.map((x) => card(x, today))) : null);
+      list.length ? h('div', { class: 'st3-list' }, list.map((x) => card(x, today))) : null,
+      shops, sun);
     // اقتراحات للفراغ: بأول فترة جاية فيها نص ساعة فاضية أو أكتر
     if (!suggShown && !past && free >= 0.5 && !suggDismissed(today, k)) {
       const box = suggBox(today, k, Math.round(free * 60), block);
@@ -290,6 +299,114 @@ function stations(today, items) {
   if (any.length) wrap.append(h('section', { class: 'st3' }, h('div', { class: 'st3-h' }, h('span', { class: 'st3-dot', style: { background: 'var(--ink3)' } }), h('span', { class: 'st3-nm' }, 'بأي وقت اليوم')), h('div', { class: 'st3-list' }, any.map((x) => card(x, today)))));
   return wrap;
 }
+/* ---------- المشتريات: قائمة بتنطوي (للبيت / للشغل / بأي مكان) ---------- */
+const SHOP_OPEN_KEY = 'manz:shopOpen';
+const shopOpenMap = () => { try { return JSON.parse(localStorage.getItem(SHOP_OPEN_KEY) || '{}'); } catch { return {}; } };
+function shopCards(today) {
+  if (shopHiddenToday(today)) return null;
+  pruneShop(today);
+  const groups = shopGroupsFor(today);
+  if (!groups.length) return null;
+  return h('div', { class: 'shp-wrap' }, groups.map((g) => shopCard(g, today)));
+}
+function shopCard(g, today) {
+  // افتراضياً: قائمة المكان اللي إنت فيه مفتوحة، وقائمة الشغل (قبل ما تطلع) مسكّرة
+  const open = shopOpenMap()[g.where] ?? g.workIn == null;
+  const done = g.items.filter((x) => x.done).length;
+  let el = null;
+  const toggle = () => { const m = shopOpenMap(); m[g.where] = !open; try { localStorage.setItem(SHOP_OPEN_KEY, JSON.stringify(m)); } catch { /* */ } haptic('select'); el.replaceWith(shopCard(g, today)); };
+  {
+    el = h('div', { class: `shp${open ? ' open' : ''}`, style: { '--c': g.tint } },
+      h('button', { type: 'button', class: 'shp-h', onclick: toggle, 'aria-expanded': String(open) },
+        h('span', { class: 'shp-ic' }, icon(g.where === 'work' ? 'briefcase' : 'basket-shopping', 15)),
+        h('span', { class: 'shp-in' }, h('b', null, g.title),
+          h('small', null, g.workIn != null ? `قبل الشغل — الشغل ${inDaysText(g.workIn)}` : g.items.filter((x) => !x.done).map((x) => x.text).join(' · '))),
+        h('span', { class: 'shp-n num' }, done ? `${done} من ${g.items.length}` : String(g.left), icon(open ? 'chevron-up' : 'chevron-down', 11))),
+      open ? [
+        g.items.map((x) => {
+          const old = !x.done && x.at ? Math.floor((Date.now() - x.at) / 86400000) : 0;
+          return h('div', { class: `shp-it${x.done ? ' ok' : ''}` },
+            h('button', { type: 'button', class: 'shp-cb', 'aria-label': x.done ? 'رجّعه' : 'اشتريته', onclick: () => { toggleShop(x.id, today); haptic(x.done ? 'select' : 'success'); } }, x.done ? icon('check', 11) : null),
+            h('span', { class: 'shp-tx' }, x.text),
+            old > 1 ? h('em', null, `من ${daysText(old)}`) : null,
+            h('button', { type: 'button', class: 'shp-x', 'aria-label': 'احذف', onclick: () => { removeShop(x.id); toast(`انحذف: ${x.text}`, { action: 'تراجع', onAction: () => addShop([x.text], x.where) }); } }, icon('close', 10)));
+        }),
+        h('div', { class: 'shp-ft' },
+          h('button', { type: 'button', onclick: () => openCapture({ type: 'buy', shopWhere: g.where }) }, icon('plus', 11), 'غرض'),
+          h('button', { type: 'button', onclick: () => openPicker({ title: 'وين تطلع المشتريات؟', value: shopPlace(), options: [{ value: 'alone', label: 'لحالها فوق المحطات' }, ...PERIODS.map((pk) => ({ value: pk, label: STATION_NAMES[pk] }))], onPick: (v) => setShopPlace(v) }) }, icon('arrows-up-down', 11), 'انقلها'),
+          h('button', { type: 'button', onclick: () => { hideShopToday(today); toast('انخبّت المشتريات لليوم', { action: 'تراجع', onAction: () => hideShopToday(today, false) }); } }, icon('eye-slash', 11), 'خبّيها اليوم')),
+      ] : null);
+  }
+  return el;
+}
+
+/* ---------- سنن اليوم: اللي التزمته من صفحة السنن (ما عدا الرواتب والقبليات، هدول بنافذة الصلاة) ---------- */
+const SUNAN_OPEN_KEY = 'manz:sunanOpen';
+function sunanCard(today) {
+  if (sunanHiddenToday(today)) return null;
+  const items = todayCardItems(today);
+  if (!items.length) return null;
+  const done = items.filter((x) => sunnaDone(today, x)).length;
+  let open = true;
+  try { open = localStorage.getItem(SUNAN_OPEN_KEY) !== '0'; } catch { /* */ }
+  let el = null;
+  const toggle = () => { try { localStorage.setItem(SUNAN_OPEN_KEY, open ? '0' : '1'); } catch { /* */ } haptic('select'); el.replaceWith(sunanCard(today)); };
+  const left = items.filter((x) => !sunnaDone(today, x));
+  el = h('div', { class: `shp${open ? ' open' : ''}`, style: { '--c': '#e8c46a' } },
+    h('button', { type: 'button', class: 'shp-h', onclick: toggle, 'aria-expanded': String(open) },
+      h('span', { class: 'shp-ic' }, icon('star', 15)),
+      h('span', { class: 'shp-in' }, h('b', null, 'سنن اليوم'), h('small', null, left.length ? left.map((x) => x.name).join(' · ') : 'عملتها كلها — بارك الله فيك')),
+      h('span', { class: 'shp-n num' }, `${done} من ${items.length}`, icon(open ? 'chevron-up' : 'chevron-down', 11))),
+    open ? [
+      items.map((x) => {
+        const ok = sunnaDone(today, x);
+        return h('div', { class: `shp-it${ok ? ' ok' : ''}` },
+          h('button', { type: 'button', class: 'shp-cb', 'aria-label': ok ? 'رجّعها' : 'عملتها', onclick: () => { const on = toggleSunna(today, x); haptic(on ? 'success' : 'select'); } }, ok ? icon('check', 11) : null),
+          h('span', { class: 'shp-tx' }, x.name),
+          x.when !== 'all' ? h('em', null, WHEN_LABEL[x.when]) : null);
+      }),
+      h('div', { class: 'shp-ft' },
+        h('button', { type: 'button', onclick: () => { location.hash = '#/tracks/sunnah'; } }, icon('star', 11), 'كل السنن'),
+        h('button', { type: 'button', onclick: () => openPicker({ title: 'وين تطلع سنن اليوم؟', value: sunanPlace(), options: [{ value: 'alone', label: 'لحالها فوق المحطات' }, ...PERIODS.map((pk) => ({ value: pk, label: STATION_NAMES[pk] }))], onPick: (v) => setSunanPlace(v) }) }, icon('arrows-up-down', 11), 'انقلها'),
+        h('button', { type: 'button', onclick: () => { hideSunanToday(today); toast('انخبّت سنن اليوم', { action: 'تراجع', onAction: () => hideSunanToday(today, false) }); } }, icon('eye-slash', 11), 'خبّيها اليوم')),
+    ] : null);
+  return el;
+}
+
+/* ---------- أغراض الشغل: يوم التجهيز ومبارحه، قائمة بتنطوي ---------- */
+const BAG_OPEN_KEY = 'manz:bagOpen';
+function bagCard(today) {
+  const sh = shiftSummary(today);
+  if (!sh || sh.kind !== 'home' || sh.daysLeft == null || sh.daysLeft > 2 || bagHiddenToday(today)) return null;
+  const bs = bagState(today);
+  let open = true;
+  try { open = localStorage.getItem(BAG_OPEN_KEY) !== '0'; } catch { /* */ }
+  let el = null;
+  const toggle = () => { try { localStorage.setItem(BAG_OPEN_KEY, open ? '0' : '1'); } catch { /* */ } haptic('select'); el.replaceWith(bagCard(today)); };
+  const left = bs.items.filter((i) => !bs.run[i.id]);
+  const qt = (i) => (qtyOf(i) ? ` ×${qtyOf(i)}` : '');
+  el = h('div', { class: `shp${open ? ' open' : ''}`, style: { '--c': '#e0a04a' } },
+    h('button', { type: 'button', class: 'shp-h', onclick: bs.total ? toggle : () => openBag(today), 'aria-expanded': String(open) },
+      h('span', { class: 'shp-ic' }, icon('suitcase-rolling', 15)),
+      h('span', { class: 'shp-in' }, h('b', null, 'أغراض الشغل'),
+        h('small', null, bs.total ? [leaveText(today), left.length ? left.map((i) => `${i.text}${qt(i)}`).join(' · ') : 'كله جاهز'].filter(Boolean).join(' · ') : `${leaveText(today)} · اعمل قائمتك بضغطة`)),
+      bs.total ? h('span', { class: 'shp-n num' }, `${bs.done} من ${bs.total}`, icon(open ? 'chevron-up' : 'chevron-down', 11)) : icon('chevL', 12)),
+    open && bs.total ? [
+      bs.items.map((i) => {
+        const ok = Boolean(bs.run[i.id]);
+        return h('div', { class: `shp-it${ok ? ' ok' : ''}` },
+          h('button', { type: 'button', class: 'shp-cb', 'aria-label': ok ? 'رجّعه' : 'جهّزته', onclick: () => { const on = toggleBagItem(i.id, today); haptic(on ? 'success' : 'select'); } }, ok ? icon('check', 11) : null),
+          h('span', { class: 'shp-tx' }, i.text),
+          qtyOf(i) ? h('em', null, `×${qtyOf(i)}`) : null);
+      }),
+      h('div', { class: 'shp-ft' },
+        h('button', { type: 'button', onclick: () => openBag(today) }, icon('pen', 11), 'القائمة'),
+        h('button', { type: 'button', onclick: () => openPicker({ title: 'وين تطلع أغراض الشغل؟', value: bagPlace(), options: [{ value: 'alone', label: 'لحالها فوق المحطات' }, ...PERIODS.map((pk) => ({ value: pk, label: STATION_NAMES[pk] }))], onPick: (v) => setBagPlace(v) }) }, icon('arrows-up-down', 11), 'انقلها'),
+        h('button', { type: 'button', onclick: () => { hideBagToday(today); toast('انخبّت أغراض الشغل لليوم', { action: 'تراجع', onAction: () => hideBagToday(today, false) }); } }, icon('eye-slash', 11), 'خبّيها اليوم')),
+    ] : null);
+  return el;
+}
+
 /* ---------- اقتراحات الفراغ ---------- */
 const SUGG_KEY = 'manz:suggOff';
 function suggDismissed(today, k) { try { return localStorage.getItem(SUGG_KEY) === `${today}:${k}`; } catch { return false; } }
@@ -302,6 +419,7 @@ function suggBox(today, k, freeMin, block) {
   const apply = (x, quiet = false) => {
     if (x.task) { addTask({ ...x.task, date: today, period: k }); if (!quiet) toast(`انضافت: ${x.title}`); }
     else if (x.go === 'khatma') openKhatma(today);
+    else if (x.go === 'qada') openQadaSheet(today);
     else if (x.go) location.hash = x.go;
   };
   const box = h('div', { class: 'sg-box' },
@@ -368,6 +486,8 @@ function complete(x, today) {
     const pages = readQuranTo(today, to);
     toast(`تمّ الورد — وصلت لصفحة ${to}`, pages > 0 ? { action: 'تراجع', onAction: () => unreadQuran(today, pages, to) } : {});
   } else if (x.kind === 'fast') { clearSkip(); setFasted(today, true); toast('تقبّل الله صيامك', { action: 'تراجع', onAction: () => setFasted(today, false) }); }
+  // السلوك بنسبة مش «تمّت»: منفتح التقييم حتى التطبيق يعرف يحسب
+  else if (x.kind === 'habit') { clearSkip(); openHabitLog(today, x.hb.id); }
   else { setMark(today, k, 'done'); toast(`تمّت: ${titleOf(x)}`, { action: 'تراجع', onAction: () => setMark(today, k, null) }); }
 }
 function uncomplete(x, today) {
@@ -436,10 +556,12 @@ function card(x, today, { backlogMode = false } = {}) {
   const chips = [];
   if (x.core) chips.push(h('span', { class: `cm${x.core === 'ess' ? ' ess' : ''}` }, icon('seedling', 10), 'تعهّد'));
   if (x.kind === 'task' && x.t.priority) chips.push(h('span', { class: 'core-badge' }, 'أساسية'));
+  // مهمة السلوك: الدائرة فيها «٪» وبتفتح التقييم (حتى لو انقيّمت قبل، لتعدّل النسبة)
+  const isHabit = x.kind === 'habit';
   const check = h('button', {
-    type: 'button', class: `tc-check${x.done ? ' on' : ''}`, 'aria-label': x.done ? 'رجّعها' : 'تمّت',
-    onclick: (e) => { e.stopPropagation(); if (x.done) uncomplete(x, today); else { el.classList.add('just-done'); setTimeout(() => complete(x, today), 220); } },
-  }, icon('check', 18));
+    type: 'button', class: `tc-check${x.done ? ' on' : ''}${isHabit ? ' pct' : ''}`, 'aria-label': isHabit ? 'قيّم' : x.done ? 'رجّعها' : 'تمّت',
+    onclick: (e) => { e.stopPropagation(); if (isHabit) { openHabitLog(today, x.hb.id); return; } if (x.done) uncomplete(x, today); else { el.classList.add('just-done'); setTimeout(() => complete(x, today), 220); } },
+  }, isHabit && !x.done ? h('span', { class: 'tc-pct' }, x.score != null ? `${Math.round(x.score * 100)}` : '٪') : icon('check', 18));
   const el = h('div', {
     class: `task-card${x.done ? ' is-done' : ''}${x.kind === 'muhasaba' ? ' is-night' : ''}`, role: 'button', tabindex: '0',
     style: { '--task-accent': c, '--card-tint': `color-mix(in srgb, ${c} 10%, transparent)` },

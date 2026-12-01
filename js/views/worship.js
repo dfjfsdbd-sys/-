@@ -2,92 +2,133 @@
 import { h, icon, badge, ring, bar, fill, openSheet, toast, haptic, chips, toggleRow, openPicker, confirmSheet, segmented } from '../ui.js';
 import { store, uid } from '../store.js';
 import { kvGet, kvSet } from '../db.js';
-import { logicalToday, adhanFor, PRAYERS, PRAYER_NAMES, PERIOD_SKY } from '../prayer.js';
+import { logicalToday, adhanFor, nextPrayer, PRAYERS, PRAYER_NAMES, PERIOD_SKY } from '../prayer.js';
 import { prayerOn, setPrayer, PRAYER_STATUS, prayersDone, prayerSunnah, toggleSunnah, adhkarList, allAdhkarLists, adhkarDone, setAdhkarDone, adhkarSettings, loadAdhkarSession, saveAdhkarSession, quranStats, quranPage, readQuranTo, addQuranPages, undoQuranDay, pagesReadOn, quranStreak, hifzDue } from '../worship.js';
 import { SURAHS, TOTAL_PAGES, juzOfPage, surahOfPage, juzStart, pageLabel } from '../data/quran-meta.js';
-import { addDays, dayLabel, shortDate, time12, daysText, pagesText, WEEK_SHORT, parseISO } from '../dates.js';
+import { addDays, dayLabel, shortDate, time12, daysText, pagesText, WEEK_SHORT, parseISO, countText, inDaysText, daysBetween } from '../dates.js';
 import { secTitle } from './components.js';
 import { award, POINTS } from '../rewards.js';
 import { invalidateDay } from '../commit.js';
 import { hifzToday, hifzStats } from '../hifz.js';
-import { SUNNAH_SLOTS, sunnahOn, toggleSunnahSlot, rakaatOn, fastInfo, upcomingFasts, qada, qadaPrayersTotal } from '../fasting.js';
+import { sunnahOn, toggleSunnahSlot, rakaatOn, fastInfo, upcomingFasts, qada, qadaAdd, qadaPrayersTotal } from '../fasting.js';
 import { openCounter } from './duas.js';
 import { khatmaPlanCard } from './khatma.js';
+import { askCard, prayersText, slotsFor } from './prayers.js';
+import { renderHifz, hifzActions } from './hifz.js';
 
 const ADHKAR_ID_ORDER = ['morning', 'evening', 'prayer', 'sleep', 'wake'];
 
-/* ---------- الصفحة ---------- */
+/* ---------- الصفحة: أربع أقسام (الصلوات والسنن، القرآن والحفظ، الأذكار، الصيام) ---------- */
+const ORD = ['الأولى', 'الثانية', 'الثالثة', 'الرابعة', 'الخامسة', 'السادسة', 'السابعة', 'الثامنة', 'التاسعة', 'العاشرة'];
+export const khatmaOrd = (n) => ORD[n - 1] || `رقم ${n}`;
+export const khatmasText = (n) => countText(n, ['ختمة', 'ختمتين', 'ختمات', 'ختمة']);
+const QTAB_KEY = 'manz:quranTab';
+export const quranTab = () => { try { return localStorage.getItem(QTAB_KEY) === 'hifz' ? 'hifz' : 'read'; } catch { return 'read'; } };
+export function setQuranTab(v) { try { localStorage.setItem(QTAB_KEY, v); } catch { /* */ } }
+export const yearGoal = (year) => store.state.quran.yearGoal?.[year] || 0;
+const khatmasIn = (year) => (store.state.quran.khatmas || []).filter((k) => (k.end || '').startsWith(year)).length;
+const tapCard = (onTap) => ({ role: 'button', tabindex: '0', onclick: onTap, onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTap(); } } });
+const secHead = (ic, title, sub, chev = true) => h('div', { class: 'wp-sh' }, h('span', { class: 'wp-si' }, icon(ic, 18)), h('span', { class: 'wp-st' }, h('b', null, title), h('small', null, sub)), chev ? icon('chevL', 15) : null);
+const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
+function hifzLine(ht) {
+  if (!ht) return 'اعمل خطة حفظ: جديد كل يوم ومراجعة';
+  if (ht.done) return 'حفظ اليوم خلص';
+  const parts = [ht.portion && !ht.log.new ? 'جديد' : null, (ht.near.length && !ht.log.near) || (ht.far.length && !ht.log.far) ? 'مراجعة' : null].filter(Boolean);
+  return `اليوم: ${parts.join(' + ') || 'مراجعة'}`;
+}
+
 export function renderWorship(ctx) {
   const today = ctx.today;
-  const root = h('div');
-  // الصلوات
-  const done = prayersDone(today);
-  root.append(secTitle('الصلوات', { ic: 'mosque', count: `${done}/5` }));
-  root.append(h('div', { class: 'group rows' }, PRAYERS.map((k) => prayerRow(today, k))));
-  root.append(prayerWeek(today));
-  // الصيام والقضاء والسنن
-  const fi = fastInfo(today);
-  const nx = upcomingFasts(addDays(today, 1), 1)[0];
-  const qn = qadaPrayersTotal() + (qada().fasts || 0);
-  root.append(h('button', { type: 'button', class: 'group fs-link', onclick: () => ctx.open('tracks/fasting') },
-    badge('moon', 'mint', 44),
-    h('span', { class: 'row-main' },
-      h('span', { class: 'row-title' }, 'الصيام والقضاء والسنن'),
-      h('span', { class: 'row-sub' }, [fi.reasons.length ? `اليوم: ${fi.reasons.map((r) => r.name).join('، ')}` : nx ? `الجاي: ${nx.reasons[0].name} ${dayLabel(nx.d, today)}` : null, `السنن ${rakaatOn(today)}/12`, qn ? `قضاء ${qn}` : null].filter(Boolean).join(' · '))),
-    icon('chevL', 18)));
-  // الأذكار
-  root.append(secTitle('الأذكار', { ic: 'beads', action: h('span', { class: 'sec-acts' },
-    h('button', { type: 'button', class: 'link-btn', onclick: () => openCounter() }, icon('beads', 14), 'العدّاد'),
-    h('button', { type: 'button', class: 'link-btn', onclick: () => ctx.open('tracks/duas') }, icon('hands-praying', 14), 'الأدعية')) }));
-  root.append(h('div', { class: 'group rows' }, allAdhkarLists().map((l) => {
-    const st = adhkarSettings(l.id);
-    const d = adhkarDone(today, l.id);
-    return h('div', { class: 'row' },
-      h('button', { type: 'button', class: 'row-tap', onclick: () => openAdhkar(l.id, today) },
-        badge(d ? 'check' : (l.icon || 'beads'), d ? 'mint' : (l.tint || 'dawn'), 40, d ? null : l.image),
-        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, l.name),
-          h('span', { class: 'row-sub' }, d ? 'تمّت اليوم' : `${l.items.length} ذكر${st.core ? ' — من التعهّد' : st.enabled ? ' — بصفحة اليوم' : ''}`))),
-      h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'إعدادات', onclick: () => openAdhkarSettings(l) }, icon('sliders', 18)));
-  })));
-  // القرآن
+  const root = h('div', { class: 'wp' });
+  const ask = askCard(today);
+  if (ask) root.append(ask);
+
+  // الصلوات والسنن
+  const jm = PRAYERS.filter((k) => prayerOn(today, k) === 'jamaah').length;
+  const np = nextPrayer();
+  const rk = rakaatOn(today);
+  const qn = qadaPrayersTotal();
+  const a = adhanFor(today);
+  root.append(h('div', { class: 'wp-sec', style: { '--c': '#35b791' }, ...tapCard(() => ctx.open('tracks/prayers')) },
+    secHead('mosque', 'الصلوات والسنن', [jm ? `${prayersText(jm)} بالجامع اليوم` : `${prayersDone(today)} من 5 اليوم`, np?.key ? `الجاي ${PRAYER_NAMES[np.key]} ${time12(np.time)}` : null].filter(Boolean).join(' · ')),
+    h('div', { class: 'wp-prs' }, PRAYERS.map((k) => {
+      const st = prayerOn(today, k);
+      const isNext = !st && np?.key === k && k !== 'fajr';
+      const cls = st === 'jamaah' ? 'jm' : st === 'missed' ? 'ms' : st === 'late' ? 'lt' : st ? 'on' : isNext ? 'nx' : '';
+      const ic = st === 'jamaah' ? 'mosque' : st === 'missed' ? 'close' : st === 'late' ? 'clock' : st ? 'check' : isNext ? 'clock' : 'mosque';
+      return h('button', { type: 'button', class: `wp-pc ${cls}`, onclick: stop(() => openPrayerSheet(today, k)) },
+        h('i', null, icon(ic, 13)), h('b', null, PRAYER_NAMES[k]), h('small', null, st ? PRAYER_STATUS[st].short : time12(a[k])));
+    })),
+    h('div', { class: 'wp-foot' },
+      h('span', { class: 'wp-mini' }, h('span', null, 'الرواتب'), h('span', { class: 'wp-bar' }, h('i', { style: { width: `${Math.min(100, (rk / 12) * 100)}%` } })), h('b', { class: 'num' }, `${rk}/12`)),
+      qn ? h('span', { class: 'pill bad' }, icon('rotate-left', 10), `قضاء ${qn}`) : null)));
+
+  // القرآن: القراءة والختمات والحفظ
   const qs = quranStats(today);
   const s = surahOfPage(qs.page);
-  root.append(secTitle('القرآن الكريم', { ic: 'quran', action: h('button', { type: 'button', class: 'link-btn', onclick: () => ctx.open('tracks/quran') }, 'التفاصيل', icon('chevL', 14)) }));
-  root.append(h('div', { class: 'group quran-card' },
-    h('div', { class: 'qc-top' },
-      ring(qs.pct, 64, { stroke: 5, color: 'var(--good)', label: `${Math.round(qs.pct * 100)}%` }),
-      h('div', { class: 'qc-info' },
-        h('small', null, `الختمة ${qs.khatmas + 1}`),
-        h('strong', null, `سورة ${s.name}`),
-        h('span', null, `الصفحة ${qs.page} — الجزء ${juzOfPage(qs.page)}`)),
-      h('div', { class: 'qc-today' }, h('b', { class: 'num' }, `${qs.todayPages}/${qs.daily}`), h('small', null, 'اليوم'))),
-    bar(Math.min(1, qs.todayPages / qs.daily), { cls: qs.todayPages >= qs.daily ? 'good' : '' }),
-    h('div', { class: 'two', style: { marginTop: '12px' } },
-      h('button', { type: 'button', class: 'btn secondary', onclick: () => openQuranLog(today) }, icon('plus', 18), 'سجّل قراءة'),
-      h('button', { type: 'button', class: 'btn', onclick: () => openReader(qs.page, today) }, icon('bookOpen', 18), 'افتح المصحف'))));
-  // الحفظ: شاشته لحالها (الجديد، المراجعة القريبة والبعيدة، وخريطة الأجزاء)
   const ht = hifzToday(today);
   const hs = hifzStats(today);
-  root.append(secTitle('الحفظ', { ic: 'brain' }),
-    h('button', { type: 'button', class: 'group hz-link', onclick: () => ctx.open('tracks/hifz') },
-      badge('brain', 'mint', 44),
-      h('span', { class: 'row-main' },
-        h('span', { class: 'row-title' }, ht ? (ht.done ? 'حفظ اليوم خلص' : `اليوم: ${[ht.portion && !ht.log.new ? 'جديد' : null, (ht.near.length && !ht.log.near) || (ht.far.length && !ht.log.far) ? 'مراجعة' : null].filter(Boolean).join(' + ') || 'مراجعة'}`) : 'اعمل خطة حفظ'),
-        h('span', { class: 'row-sub' }, hs.pages ? `${+hs.juzCount.toFixed(1)} جزء محفوظ · ${hs.pages} صفحة` : 'كل يوم جديد بمقدارك، ومراجعة قريبة وبعيدة')),
-      icon('chevL', 18)));
+  const year = today.slice(0, 4);
+  const goal = yearGoal(year);
+  const openQ = (tab) => { setQuranTab(tab); ctx.open('tracks/quran'); };
+  root.append(h('div', { class: 'wp-sec', style: { '--c': '#e8c46a' }, ...tapCard(() => openQ('read')) },
+    secHead('book-quran', 'القرآن الكريم', 'القراءة والختمات والحفظ'),
+    h('div', { class: 'wp-q' },
+      ring(qs.pct, 66, { stroke: 6, color: '#e8c46a', label: `${Math.round(qs.pct * 100)}٪` }),
+      h('div', { class: 'wp-qi' }, h('small', null, `الختمة ${khatmaOrd(qs.khatmas + 1)}`), h('strong', null, `سورة ${s.name}`), h('span', null, `الصفحة ${qs.page} — الجزء ${juzOfPage(qs.page)}`)),
+      h('div', { class: 'wp-qt' }, h('b', { class: 'num' }, `${qs.todayPages}/${qs.daily}`), h('small', null, 'اليوم'))),
+    bar(Math.min(1, qs.todayPages / qs.daily), { cls: 'gold' }),
+    h('div', { class: 'wp-line', style: { '--lc': '#e8c46a' } }, h('i', null, icon('medal', 12)),
+      h('span', null, h('b', null, qs.khatmas ? `ختمت ${khatmasText(qs.khatmas)}` : 'أول ختمة إلك بالتطبيق'),
+        h('small', null, [goal ? `هدف ${year}: ${khatmasIn(year)} من ${goal}` : null, qs.etaDays ? `بهالسرعة بتختم ${khatmaOrd(qs.khatmas + 1)} ${inDaysText(qs.etaDays)}` : 'سجّل قراءتك لنحسب إيمتى بتختم'].filter(Boolean).join(' · ')))),
+    h('div', { class: 'wp-line', style: { '--lc': '#4fd1a1' }, ...tapCard(() => openQ('hifz')), onclick: stop(() => openQ('hifz')) }, h('i', null, icon('brain', 12)),
+      h('span', null, h('b', null, 'الحفظ'), h('small', null, hifzLine(ht))),
+      hs.pages ? h('span', { class: 'pill good' }, `${+hs.juzCount.toFixed(1)} جزء`) : null),
+    h('div', { class: 'two', style: { marginTop: '10px' } },
+      h('button', { type: 'button', class: 'btn secondary', onclick: stop(() => openQuranLog(today)) }, icon('plus', 16), 'سجّل قراءة'),
+      h('button', { type: 'button', class: 'btn', onclick: stop(() => openReader(qs.page, today)) }, icon('bookOpen', 16), 'افتح المصحف'))));
+
+  // الأذكار والصيام
+  const lists = allAdhkarLists().filter((l) => adhkarSettings(l.id).enabled || adhkarDone(today, l.id));
+  const fi = fastInfo(today);
+  const nx = upcomingFasts(addDays(today, 1), 1)[0];
+  const qf = qada().fasts || 0;
+  root.append(h('div', { class: 'wp-two' },
+    h('div', { class: 'wp-sec', style: { '--c': '#62C2D6' }, ...tapCard(() => ctx.open('tracks/adhkar')) },
+      secHead('hands-praying', 'الأذكار', 'والأدعية والعدّاد', false),
+      h('div', { class: 'wp-chips' }, lists.map((l) => {
+        const d = adhkarDone(today, l.id);
+        return h('button', { type: 'button', class: d ? 'ok' : '', onclick: stop(() => openAdhkar(l.id, today)) }, d ? icon('check', 9) : null, l.short || l.name.replace(/^أذكار\s+/, ''));
+      }))),
+    h('div', { class: 'wp-sec', style: { '--c': '#8E8CF0' }, ...tapCard(() => ctx.open('tracks/fasting')) },
+      secHead('moon', 'الصيام', 'وقضاؤه', false),
+      h('div', { class: 'wp-nxt' },
+        fi.reasons.length ? [h('b', null, `اليوم: ${fi.reasons.map((r) => r.name).join('، ')}`), h('small', null, 'صايم؟ علّم من صفحة الصيام')]
+          : nx ? [h('b', null, nx.reasons[0].name), h('small', null, `الجاي: ${dayLabel(nx.d, today)}`)] : [h('b', null, 'ما في صيام قريب'), h('small', null, 'فعّل الاثنين والخميس من صفحته')],
+        qf ? h('small', { class: 'wp-qf' }, `قضاء ${daysText(qf)}`) : null))));
   return root;
 }
 
-function prayerRow(day, k) {
-  const st = prayerOn(day, k);
-  const a = adhanFor(day);
-  return h('button', { type: 'button', class: 'row', onclick: () => openPrayerSheet(day, k) },
-    h('span', { class: 'pr-sq', style: { '--sky': PERIOD_SKY[k] } }, icon('mosque', 18)),
-    h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `صلاة ${PRAYER_NAMES[k]}`), h('span', { class: 'row-sub' }, time12(a[k]))),
-    st ? h('span', { class: `pill ${st === 'missed' ? 'bad' : st === 'late' ? 'warn' : 'good'}` }, (PRAYER_STATUS[st] || PRAYER_STATUS.ontime).label) : h('span', { class: 'pill' }, 'سجّل'));
+/* ---------- صفحة الأذكار ---------- */
+export function renderAdhkarPage(ctx) {
+  const today = ctx.today;
+  return h('div', null,
+    secTitle('الأذكار', { ic: 'beads', action: h('span', { class: 'sec-acts' },
+      h('button', { type: 'button', class: 'link-btn', onclick: () => openCounter() }, icon('beads', 14), 'العدّاد'),
+      h('button', { type: 'button', class: 'link-btn', onclick: () => ctx.open('tracks/duas') }, icon('hands-praying', 14), 'الأدعية')) }),
+    h('div', { class: 'group rows' }, allAdhkarLists().map((l) => {
+      const st = adhkarSettings(l.id);
+      const d = adhkarDone(today, l.id);
+      return h('div', { class: 'row' },
+        h('button', { type: 'button', class: 'row-tap', onclick: () => openAdhkar(l.id, today) },
+          badge(d ? 'check' : (l.icon || 'beads'), d ? 'mint' : (l.tint || 'dawn'), 40, d ? null : l.image),
+          h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, l.name),
+            h('span', { class: 'row-sub' }, d ? 'تمّت اليوم' : `${l.items.length} ذكر${st.core ? ' — من التعهّد' : st.enabled ? ' — بصفحة اليوم' : ''}`))),
+        h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'إعدادات', onclick: () => openAdhkarSettings(l) }, icon('sliders', 18)));
+    })));
 }
 
-function prayerWeek(today) {
+export function prayerWeek(today) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, i - 6));
   return h('div', { class: 'group pw-grid' },
     h('div', { class: 'pw-row head' }, h('span'), days.map((d) => h('span', null, WEEK_SHORT[parseISO(d).getDay()]))),
@@ -95,24 +136,103 @@ function prayerWeek(today) {
       days.map((d) => { const st = prayerOn(d, k); return h('button', { type: 'button', class: `pw-cell ${st || ''}`, onclick: () => openPrayerSheet(d, k), 'aria-label': `${PRAYER_NAMES[k]} ${d}` }); }))));
 }
 
+// كم يوم ورا بعض صلّيت هالصلاة بالجامع جماعة (لحد اليوم أو مبارح)
+function mosqueStreak(key, day) {
+  let d = prayerOn(day, key) === 'jamaah' ? day : addDays(day, -1);
+  let n = 0;
+  while (prayerOn(d, key) === 'jamaah' && n < 400) { n += 1; d = addDays(d, -1); }
+  return n;
+}
+const rakText = (n) => (n === 2 ? 'ركعتين' : `${n} ركعات`);
+
+// نافذة الصلاة: بتمشي متل الصلاة نفسها — السنّة القبلية ← الفرض («بالجامع جماعة» أوّل وأكبر) ← السنّة البعدية
 export function openPrayerSheet(day, key) {
   const a = adhanFor(day);
-  openSheet(`صلاة ${PRAYER_NAMES[key]}`, (body, close) => {
-    const st = prayerOn(day, key);
-    const pick = (v) => { setPrayer(day, key, v); if (day < logicalToday()) invalidateDay(day); haptic(v === 'missed' ? 'warn' : 'success'); close(); if (v && v !== 'missed') toast(`تقبّل الله — ${PRAYER_STATUS[v].label}`); };
-    fill(body, [
-      h('p', { class: 'hint' }, `${dayLabel(day, logicalToday())} — الأذان ${time12(a[key])}`),
-      h('div', { class: 'status-grid' }, Object.entries(PRAYER_STATUS).map(([k, v]) => h('button', {
-        type: 'button', class: `status-btn ${k}`, 'aria-pressed': String(st === k), onclick: () => pick(k),
-      }, icon(k === 'missed' ? 'close' : k === 'late' ? 'clock' : k === 'jamaah' ? 'people' : 'check', 22), v.label))),
-      SUNNAH_SLOTS.some((sl) => sl.prayer === key) ? h('div', { class: 'ps-sn' }, h('span', null, 'السنّة الراتبة'),
-        h('div', { class: 'chips' }, SUNNAH_SLOTS.filter((sl) => sl.prayer === key).map((sl) => h('button', { type: 'button', class: 'chip small', 'aria-pressed': String(Boolean(sunnahOn(day)[sl.k])), onclick: (e) => { const on = toggleSunnahSlot(day, sl.k); e.currentTarget.setAttribute('aria-pressed', String(on)); haptic('select'); } }, `${sl.name} · ${sl.rak}`)))) : null,
-      st ? h('button', { type: 'button', class: 'btn danger block', onclick: () => pick(null) }, 'امسح التسجيل') : null,
-    ]);
-  });
+  const today = logicalToday();
+  let unsub = null;
+  openSheet(null, (body, close) => {
+    function slotCard(sl, before) {
+      const on = Boolean(sunnahOn(day)[sl.k]);
+      return h('div', { class: `ps2-step${on ? ' ok' : ''}` },
+        h('button', { type: 'button', class: `ps2-sn${on ? ' ok' : ''}`, 'aria-pressed': String(on), onclick: () => { toggleSunnahSlot(day, sl.k); haptic(on ? 'select' : 'success'); } },
+          h('span', { class: 'ps2-r num' }, String(sl.rak)),
+          h('span', { class: 'ps2-in' }, h('b', null, before ? 'السنّة القبلية' : 'السنّة البعدية'),
+            h('small', null, `${rakText(sl.rak)} — ${sl.extra ? (key === 'asr' ? 'مستحبّة قبل الفرض' : 'بين الأذان والإقامة') : before ? (key === 'fajr' ? 'خيرٌ من الدنيا وما فيها' : 'بالبيت قبل ما تنزل') : 'بعد الفرض'}`)),
+          h('span', { class: 'ps2-tg' }, on ? [icon('check', 10), 'صلّيتها'] : 'صلّيتها؟')));
+    }
+    function render() {
+      const st = prayerOn(day, key);
+      const slots = slotsFor(key);
+      const qn = qada().prayers?.[key] || 0;
+      const before = slots.filter((sl) => sl.k.endsWith('_b'));
+      const after = slots.filter((sl) => sl.k.endsWith('_a'));
+      const streak = mosqueStreak(key, day);
+      const rk = rakaatOn(day);
+      const pick = (v) => {
+        const r = setPrayer(day, key, v);
+        if (day < today) invalidateDay(day);
+        haptic(v === 'missed' ? 'warn' : 'success');
+        if (v && v !== 'missed') toast(`تقبّل الله — ${v === 'jamaah' ? 'بالجامع جماعة' : PRAYER_STATUS[v].label}`);
+        else if (r === 'added') toast(`انضافت للقضاء — صلّيها لما تقدر، والله يتقبّل`);
+        // إذا في سنّة بعدية لسّا ما صلّيتها منخلّي النافذة لتعلّمها، وإلا منسكّر
+        if (!v || !after.some((sl) => !sunnahOn(day)[sl.k])) close();
+      };
+      const fardBtn = (k, ic, label) => h('button', { type: 'button', class: `ps2-s ${k}${st === k ? ' on' : ''}`, 'aria-pressed': String(st === k), onclick: () => pick(k) }, icon(ic, 14), label);
+      fill(body, [
+        h('div', { class: 'ps2-h' },
+          h('span', { class: 'ps2-ic' }, icon('mosque', 19)),
+          h('span', { class: 'ps2-tt' }, h('b', null, `صلاة ${PRAYER_NAMES[key]}`), h('small', null, `${dayLabel(day, today)} · الأذان ${time12(a[key])}`)),
+          streak ? h('span', { class: 'ps2-str' }, h('b', { class: 'num' }, String(streak)), h('small', null, streak === 1 ? 'يوم بالجامع' : streak === 2 ? 'يومين بالجامع' : 'أيام بالجامع ورا بعض')) : null,
+          h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 18))),
+        h('div', { class: 'ps2-tl' },
+          before.map((sl) => slotCard(sl, true)),
+          h('div', { class: `ps2-step${st && st !== 'missed' ? ' ok' : ''}` },
+            h('div', { class: 'ps2-fard' },
+              h('div', { class: 'ps2-ft' }, icon('circle', 7), 'الفرض'),
+              h('button', { type: 'button', class: `ps2-mosque${st === 'jamaah' ? ' on' : ''}`, 'aria-pressed': String(st === 'jamaah'), onclick: () => pick('jamaah') },
+                h('span', { class: 'ps2-mi' }, icon('mosque', 18)),
+                h('span', { class: 'ps2-in' }, h('b', null, 'بالجامع جماعة'), h('small', null, 'أجرها 27 درجة')),
+                h('span', { class: 'ps2-pts num', dir: 'ltr' }, st === 'jamaah' ? icon('check', 14) : `+${PRAYER_STATUS.jamaah.pts}`)),
+              h('div', { class: 'ps2-3' }, fardBtn('ontime', 'check', 'بوقتها'), fardBtn('late', 'clock', 'متأخرة'), fardBtn('missed', 'close', 'فاتتني')))),
+          qn ? h('div', { class: 'ps2-step' },
+            h('div', { class: 'wp-qr' },
+              h('span', { class: 'wp-qri' }, icon('rotate-left', 13)),
+              h('span', { class: 'ps2-in' }, h('b', null, `قضاء ${PRAYER_NAMES[key]}`), h('small', null, `عليك ${prayersText(qn)} — صلّيها بعد الفرض`)),
+              h('button', { type: 'button', class: 'wp-qrb', onclick: () => { qadaAdd(key, -1, day); haptic('success'); toast('تقبّل الله — قضيت وحدة'); } }, 'قضيت وحدة'))) : null,
+          after.map((sl) => slotCard(sl, false))),
+        slots.length || rk ? h('div', { class: 'ps2-prog' }, h('span', null, 'الرواتب اليوم'), h('span', { class: 'ps2-bar' }, h('i', { style: { width: `${Math.min(100, (rk / 12) * 100)}%` } })), h('b', { class: 'num' }, `${rk} من 12`)) : null,
+        rk < 12 ? h('div', { class: 'ps2-hd' }, icon('quote-right', 12), h('span', null, '«من صلّى اثنتي عشرة ركعة في يوم وليلة بُني له بهنّ بيت في الجنة» — رواه مسلم')) : h('div', { class: 'ps2-hd ok' }, icon('house', 12), h('span', null, 'كمّلت الرواتب الـ12 اليوم — بُني لك بيت في الجنة بإذن الله')),
+        st ? h('button', { type: 'button', class: 'btn danger block', style: { marginTop: '10px' }, onclick: () => pick(null) }, 'امسح تسجيل الفرض') : null,
+      ]);
+    }
+    render();
+    unsub = store.subscribe(() => { if (document.contains(body)) render(); });
+  }, { onClose: () => unsub?.(), cls: 'ps2-sheet' });
 }
 
 /* ---------- شاشة الأذكار ---------- */
+// اسم الجلالة بلون ذهبي خفيف (مش بالآيات)، وفضل الذكر بصندوق والجملة المؤثرة فيه ملوّنة
+const H = '[\\u064B-\\u0652\\u0670]*';
+const ALLAH_RE = new RegExp(`^[«(]?(?:[وفبكت]${H})?(?:ا${H})?ل${H}ل${H}ه${H}(?:م${H})?[،,.:؛»)!]*$`);
+function markAllah(line, quran) {
+  if (quran) return [line];
+  return line.split(/(\s+)/).flatMap((w) => {
+    if (!w || !ALLAH_RE.test(w)) return [w];
+    // علامات الترقيم حوالين الكلمة بتضل بلونها
+    const m = w.match(/^([«(]?)(.*?)([،,.:؛»)!]*)$/);
+    return [m[1], h('span', { class: 'az-al' }, m[2]), m[3]].filter(Boolean);
+  });
+}
+const FADL = ['أُجير من الجن', 'تكفيك من كل شيء', 'دخل الجنة', 'أدّى شكر يومه', 'كفاه الله ما أهمّه', 'لم يضرّه شيء', 'أن يرضيه يوم القيامة', 'لم تضرّه حُمة', 'عدل عشر رقاب', 'حُطّت خطاياه', 'أدركته شفاعتي', 'غُفرت خطاياه', 'دخول الجنة', 'من الله حافظ', 'كفتاه', 'خير لكما من خادم', 'غُفر له'];
+const FADL_RE = new RegExp(`(${FADL.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
+function srcView(src) {
+  const i = src.lastIndexOf(' — ');
+  if (i <= 0) return h('p', { class: 'az-src' }, src);
+  const virtue = src.slice(0, i);
+  const parts = virtue.split(FADL_RE);
+  const marked = parts.length > 1 ? parts.map((p, j) => (j % 2 ? h('mark', null, p) : p)) : [h('mark', null, virtue)];
+  return h('p', { class: 'az-src az-fadl' }, icon('gem', 11), ' ', ...marked, h('span', { class: 'az-ref' }, ` — ${src.slice(i + 3)}`));
+}
 export function openAdhkar(id, day = logicalToday()) {
   const list = adhkarList(id);
   if (!list) return;
@@ -136,8 +256,8 @@ export function openAdhkar(id, day = logicalToday()) {
         allDone ? doneView() : h('div', { class: 'az-card', role: 'button', tabindex: '0', onclick: () => tap(), onkeydown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tap(); } } },
           item.title ? h('div', { class: 'az-title' }, item.title) : null,
           item.pre ? h('p', { class: 'az-pre' }, item.pre) : null,
-          h('p', { class: item.quran ? 'az-text quran' : 'az-text' }, ...String(item.text).split('\n').flatMap((ln, i) => (i ? [h('br'), ln] : [ln]))),
-          item.src ? h('p', { class: 'az-src' }, item.src) : null),
+          h('p', { class: item.quran ? 'az-text quran' : 'az-text' }, ...String(item.text).split('\n').flatMap((ln, i) => (i ? [h('br'), ...markAllah(ln, item.quran)] : markAllah(ln, item.quran)))),
+          item.src ? srcView(item.src) : null),
         allDone ? null : h('div', { class: 'az-foot' },
           h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'السابق', disabled: idx === 0 ? true : null, onclick: () => { if (idx > 0) { idx -= 1; render(); } } }, icon('chevR', 22)),
           h('button', { type: 'button', class: `az-count${c >= item.count ? ' full' : ''}`, onclick: () => tap() },
@@ -252,27 +372,49 @@ export function openQuranLog(day = logicalToday()) {
 }
 
 export function renderQuran(ctx) {
+  const tab = quranTab();
+  const seg = h('div', { class: 'wp-seg' }, [['read', 'book-quran', 'القراءة'], ['hifz', 'brain', 'الحفظ']].map(([v, ic, l]) => h('button', {
+    type: 'button', 'aria-pressed': String(tab === v), onclick: () => { if (tab !== v) { setQuranTab(v); haptic('select'); ctx.refresh(); window.scrollTo(0, 0); } },
+  }, icon(ic, 14), l)));
+  if (tab === 'hifz') return h('div', null, seg, renderHifz(ctx));
   const today = ctx.today;
   const qs = quranStats(today);
   const streak = quranStreak(today);
   const days = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
   const max = Math.max(qs.daily, ...days.map((d) => pagesReadOn(d)));
-  return h('div', null,
-    h('div', { class: 'group quran-card', style: { marginTop: '8px' } },
-      h('div', { class: 'qc-top' },
-        ring(qs.pct, 76, { stroke: 6, color: 'var(--good)', label: `${Math.round(qs.pct * 100)}%` }),
-        h('div', { class: 'qc-info' },
-          h('small', null, `الختمة رقم ${qs.khatmas + 1}`),
-          h('strong', null, pageLabel(qs.page)),
-          h('span', null, `باقي ${pagesText(qs.left)}`))),
-      h('div', { class: 'duo' },
-        h('div', null, h('small', null, 'معدّلك'), h('b', { class: 'num' }, `${qs.avg.toFixed(1)} ص/يوم`), h('span', null, qs.eta ? `بتختم تقريباً ${shortDate(qs.eta)}` : 'سجّل قراءتك لنحسب')),
-        h('div', null, h('small', null, 'إذا قرأت يومياً'), h('b', { class: 'num' }, `${qs.daily} صفحات`), h('span', null, `بتختم بعد ${daysText(qs.daysToGoal)}`))),
+  const s = surahOfPage(qs.page);
+  const khs = store.state.quran.khatmas || [];
+  const year = today.slice(0, 4);
+  const goal = yearGoal(year);
+  const doneY = khatmasIn(year);
+  return h('div', null, seg,
+    h('div', { class: 'group wp-kh' },
+      h('div', { class: 'wp-kt' },
+        ring(qs.pct, 88, { stroke: 7, color: '#e8c46a', label: [h('b', { class: 'num' }, `${Math.round(qs.pct * 100)}٪`), h('small', { class: 'num' }, `${qs.read} / 604`)] }),
+        h('div', { class: 'wp-ki' }, h('small', null, `الختمة ${khatmaOrd(qs.khatmas + 1)}`), h('strong', null, `سورة ${s.name}`), h('span', null, `الصفحة ${qs.page} — الجزء ${juzOfPage(qs.page)} · باقي ${pagesText(qs.left)}`))),
+      h('div', { class: 'wp-eta' },
+        h('span', null, h('b', { class: 'num' }, `${qs.todayPages}/${qs.daily}`), 'اليوم'),
+        h('span', null, h('b', { class: 'num' }, qs.avg ? qs.avg.toFixed(1) : '0'), 'معدّل صفحاتك'),
+        h('span', null, h('b', null, qs.etaDays ? daysText(qs.etaDays) : '—'), qs.etaDays ? 'وبتختم' : 'سجّل لنحسب')),
       h('div', { class: 'mini-chart' }, days.map((d) => h('i', { style: { height: `${Math.max(4, (pagesReadOn(d) / max) * 100)}%` }, class: pagesReadOn(d) >= qs.daily ? 'good' : pagesReadOn(d) ? '' : 'nil', title: `${d}: ${pagesReadOn(d)}` }))),
       h('p', { class: 'muted', style: { marginTop: '8px' } }, streak ? `${daysText(streak)} ورا بعض وإنت قارئ` : 'ابدأ اليوم سلسلة قراءة'),
-      h('div', { class: 'two', style: { marginTop: '12px' } },
-        h('button', { type: 'button', class: 'btn secondary', onclick: () => openQuranLog(today) }, icon('plus', 18), 'سجّل'),
-        h('button', { type: 'button', class: 'btn', onclick: () => openReader(qs.page, today) }, icon('bookOpen', 18), 'المصحف'))),
+      h('div', { class: 'two', style: { marginTop: '10px' } },
+        h('button', { type: 'button', class: 'btn secondary', onclick: () => openQuranLog(today) }, icon('plus', 18), 'سجّل قراءة'),
+        h('button', { type: 'button', class: 'btn', onclick: () => openReader(qs.page, today) }, icon('bookOpen', 18), 'افتح المصحف'))),
+    secTitle('ختماتي', { ic: 'medal', count: khs.length || null }),
+    h('div', { class: 'wp-meds' },
+      h('div', { class: 'wp-md cur' }, h('i', null, icon('hourglass-half', 15)), h('b', null, khatmaOrd(qs.khatmas + 1)), h('small', null, `${Math.round(qs.pct * 100)}٪ هلّق`)),
+      [...khs].reverse().map((k) => h('div', { class: 'wp-md' }, h('i', null, icon('medal', 16)), h('b', null, khatmaOrd(k.n)),
+        h('small', null, k.end ? `ختمتها ${shortDate(k.end)}` : 'من قبل التطبيق', k.end && k.start ? [h('br'), `بـ ${daysText(Math.max(1, daysBetween(k.start, k.end) + 1))}`] : null)))),
+    h('button', { type: 'button', class: 'group wp-goal', onclick: () => openPicker({
+      title: `هدف الختمات لسنة ${year}`, value: goal,
+      options: [{ value: 0, label: 'بلا هدف' }, ...[1, 2, 3, 4, 5, 6, 8, 10, 12, 24].map((n) => ({ value: n, label: khatmasText(n), sub: `يعني ختمة كل ${daysText(Math.round(365 / n))} تقريباً` }))],
+      onPick: (v) => store.update((st) => { st.quran.yearGoal = { ...(st.quran.yearGoal || {}), [year]: v }; }),
+    }) },
+    icon('flag', 14),
+    h('span', null, goal ? ['هدف ', h('b', null, year), `: ${khatmasText(goal)}`] : `حطّ هدف ختمات لسنة ${year}`),
+    goal ? h('span', { class: 'wp-bar' }, h('i', { style: { width: `${Math.min(100, (doneY / goal) * 100)}%` } })) : h('span', { class: 'wp-sp' }),
+    goal ? h('b', { class: 'num' }, `${doneY}/${goal}`) : icon('chevL', 14)),
     // التخطيط للختمة هون (مش بنافذة الورد اللي بصفحة المهام)
     secTitle('خطة الختمة', { ic: 'flag' }),
     khatmaPlanCard(today),
@@ -286,10 +428,10 @@ export function renderQuran(ctx) {
       toggleRow({ title: 'الورد من شروط التعهّد', sub: 'اليوم ما بيكمل إلا لما تقرأ وردك', checked: Boolean(store.state.quran.core), onChange: (v) => store.update((s) => { s.quran.core = v; }) }),
       h('button', { type: 'button', class: 'row', onclick: () => openPicker({ title: 'ابدأ من سورة', value: surahOfPage(qs.page).n, options: SURAHS.map((x) => ({ value: x.n, label: `${x.n}. ${x.name}`, sub: `صفحة ${x.page}` })), onPick: (n) => store.update((s) => { s.quran.page = SURAHS[n - 1].page; }) }) },
         h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'غيّر مكانك بالمصحف'), h('span', { class: 'row-sub' }, 'إذا كنت قارئ لمكان معيّن قبل التطبيق')), icon('chevL', 18))),
-    secTitle('الختمات', { ic: 'medal', count: qs.khatmas }),
-    h('div', { class: 'group rows' }, (store.state.quran.khatmas || []).length ? [...store.state.quran.khatmas].reverse().map((k) => h('div', { class: 'row' }, badge('medal', 'gold', 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `الختمة ${k.n}`), h('span', { class: 'row-sub' }, k.end ? `ختمتها ${shortDate(k.end)}` : 'من قبل التطبيق')))) : h('div', { class: 'empty small' }, h('p', null, 'أول ختمة بتنسجل هون لحالها لما توصل للصفحة 604.'))));
+  );
+
 }
-export function quranActions() { return null; }
+export function quranActions() { return quranTab() === 'hifz' ? hifzActions() : null; }
 
 // المصحف: نص الصفحة من موقع alquran.cloud (ويتخزّن على الجهاز بعد أول فتح)
 export async function fetchPage(n) {

@@ -4,8 +4,7 @@ import { store } from '../store.js';
 import { PERIODS, PERIOD_SKY, PERIOD_SHORT, periodsFor, nowMinOfLogical } from '../prayer.js';
 import { addDays, time12, fromMin, WEEK_SHORT, parseISO } from '../dates.js';
 import { sleepCfg, sleepTimes, busyBlocks, freeByStation, prayerBlocks, NAP_PERIODS, isWorkDay, wakeLog, setWake, cycleWake, wakeStreak, wakeTarget, bedSuggestions, lastBusyTonight, wakeOptions, midCycle } from '../sleep.js';
-import { alarmCfg, setAlarm, setTone, clearTone, startRinging, stopRinging, LEVELS, isAndroid, phoneAlarmUrl } from '../alarm.js';
-import { openBedside } from './bedside.js';
+import { openPhoneAlarm } from './myroutine.js';
 import { secTitle } from './components.js';
 
 const COL = { sleep: '#6F86D9', nap: '#35b791', work: '#e0a04a', prayer: '#f1ede2' };
@@ -30,7 +29,7 @@ function segs(from, to) {
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
 
-function clock24(day, kind, showNow) {
+export function clock24(day, kind, showNow) {
   const svg = sv('svg', { viewBox: '0 0 240 240', 'aria-hidden': 'true' });
   svg.append(sv('circle', { cx: 120, cy: 120, r: 98, fill: 'none', stroke: 'rgba(255,255,255,.06)', 'stroke-width': 22 }));
   const p = periodsFor(day);
@@ -90,40 +89,19 @@ function cyclesCard(ctx, today, c, st, setS) {
     mid ? h('p', { class: 'cy-tip warn' }, `إذا نمت هلّق، صحيان ${time12(fromMin(tgt.wake))} بيجي بنص دورة — فيق ${time12(fromMin(mid.before))} أو ${time12(fromMin(mid.after))} أريح.`) : null);
 }
 
-/* ---------- المنبه القوي ---------- */
-function alarmCard(ctx, st) {
-  const a = alarmCfg();
+/* ---------- المنبه: منبّه الجوال نفسه (وضع السرير انشال لأنه بيصرف شحن) ---------- */
+function alarmCard(ctx, st, c) {
   const wakeHH = fromMin(st.wake);
-  const fileIn = h('input', { type: 'file', accept: 'audio/*', style: { display: 'none' }, onchange: async (e) => { const f = e.target.files?.[0]; if (!f) return; if (f.size > 15 * 1024 * 1024) { toast('الملف كبير — اختار نغمة أصغر من 15 ميغا.', { kind: 'warn' }); return; } await setTone(f); toast('انحفظت النغمة'); } });
-  let previewing = false;
   return [
-    secTitle('المنبه القوي', { ic: 'bell' }),
-    h('div', { class: 'al-note' }, icon('circle-info', 13), h('span', null, 'تطبيق الويب ما بيقدر يرنّ وهو مسكّر. فالأكيد: ', h('b', null, 'وضع السرير'), ' — بتكبس «نام» وبتترك التطبيق فاتح عالشاحن، الشاشة بتعتم، وعلى الوقت بيرنّ بنغمتك وما بيسكت إلا بحلّ المسائل.')),
-    h('div', { class: 'group rows' },
-      h('div', { class: 'row' }, h('span', { class: 'row-ic' }, icon('bell', 16)),
-        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'المنبه'), h('span', { class: 'row-sub' }, 'من دورات النوم — بيتغيّر لحاله')), h('b', { class: 'al-v num' }, time12(wakeHH))),
-      h('div', { class: 'row' }, h('span', { class: 'row-ic' }, icon('music', 16)),
-        h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'النغمة'), h('span', { class: 'row-sub' }, a.toneName || 'الافتراضية (رنّات قوية)')),
-        h('div', { class: 'al-btns' },
-          h('button', { type: 'button', class: 'btn small secondary', onclick: () => fileIn.click() }, icon('folder-open', 12), 'من جوالك'),
-          h('button', { type: 'button', class: 'btn small secondary', 'aria-label': 'جرّب', onclick: async () => { if (previewing) return; previewing = true; await startRinging({ gradual: false, preview: true }); setTimeout(() => { stopRinging(); previewing = false; }, 3500); } }, icon('play', 12))),
-        fileIn),
-      a.toneName ? h('button', { type: 'button', class: 'row-note link-btn', onclick: () => clearTone() }, 'رجّع النغمة الافتراضية') : null,
-      h('div', { class: 'row-block' }, h('span', { class: 'row-title' }, 'الإطفاء بحلّ مسائل'),
-        h('div', { class: 'al-chips' },
-          h('div', { class: 'chips' }, [1, 3, 5].map((n) => h('button', { type: 'button', class: 'chip small', 'aria-pressed': String(a.count === n), onclick: () => setAlarm({ count: n }) }, n === 1 ? 'مسألة' : `${n} مسائل`))),
-          h('div', { class: 'chips' }, Object.entries(LEVELS).map(([k, l]) => h('button', { type: 'button', class: 'chip small', 'aria-pressed': String(a.level === k), onclick: () => setAlarm({ level: k }) }, l))))),
-      toggleRow({ ic: 'volume-high', title: 'الصوت بيعلى تدريجياً', checked: a.gradual !== false, onChange: (v) => setAlarm({ gradual: v }) }),
-      toggleRow({ ic: 'mobile-screen', title: 'اهتزاز', checked: a.vibrate !== false, onChange: (v) => setAlarm({ vibrate: v }) })),
-    h('div', { class: 'al-acts' },
-      h('button', { type: 'button', class: 'btn block al-bed', onclick: () => openBedside() }, icon('moon', 16), 'وضع السرير — نام هلّق'),
-      h('button', { type: 'button', class: 'btn secondary block', onclick: () => {
-        if (!isAndroid()) { toast('هالزر لأندرويد — اضبط منبّه جوالك يدوياً على ' + time12(wakeHH)); return; }
-        location.href = phoneAlarmUrl(wakeHH, 'المنظومة: صحيان');
-      } }, icon('mobile-screen', 14), `اضبط منبّه الجوال كمان على ${time12(wakeHH)}`)),
+    secTitle('المنبه', { ic: 'bell' }),
+    h('div', { class: 'group sl-al' },
+      h('small', null, 'بتفيق الليلة لـ'),
+      h('b', { class: 'num' }, time12(wakeHH)),
+      h('small', null, `${c.wakeMode === 'qiyam' ? 'قيام الليل' : c.wakeMode === 'custom' ? 'ساعة اخترتها' : 'قبل الفجر'} · ${c.cycles} دورات من ${time12(fromMin(st.bed))}`),
+      h('button', { type: 'button', class: 'btn block', onclick: () => openPhoneAlarm(st.wake) }, icon('clock', 15), 'اضبطه على منبّه جوالك'),
+      h('p', null, 'بأندرويد بيفتح تطبيق الساعة والوقت جاهز، بتكبس حفظ. وبالآيفون بيطلعلك الوقت لتضبطه بإيدك. منبّه الجوال بيرنّ أكيد حتى والتطبيق مسكّر.')),
   ];
 }
-
 export function renderSleep(ctx) {
   const today = ctx.today;
   const c = sleepCfg();
@@ -176,7 +154,7 @@ export function renderSleep(ctx) {
       ] : null,
       toggleRow({ ic: 'bell', title: 'ذكّرني بوقت النوم', sub: `«نام هلّق» على ${time12(fromMin(st.bed))}`, checked: c.remind !== false, onChange: (v) => setS((x) => { x.remind = v; }) })),
 
-    alarmCard(ctx, st),
+    alarmCard(ctx, st, c),
 
     secTitle(showNow ? 'الفراغ الحقيقي اليوم' : 'الفراغ بيوم الشغل', { ic: 'hourglass-half' }),
     h('div', { class: 'free' }, PERIODS.map((k) => h('div', { style: { '--sk': PERIOD_SKY[k] }, class: free[k] < 30 ? 'low' : '' }, h('b', { class: 'num' }, free[k] >= 30 ? `${hrs(free[k])} س` : `${Math.round(free[k])} د`), h('small', null, PERIOD_SHORT[k])))),
