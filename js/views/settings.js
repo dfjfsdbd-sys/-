@@ -13,6 +13,10 @@ import { routineItems } from '../routine.js';
 import { openPinSetup, disableLock, setLockAfter, enableBio, disableBio, bioAvailable } from './lock.js';
 import { sleepTimes, freeTotal } from '../sleep.js';
 import { fromMin, inDaysText } from '../dates.js';
+import { isAdminNow } from '../stats.js';
+import { resetTips } from './tips.js';
+import { nameError, cleanName } from '../names.js';
+import { openPrivacy } from './privacy.js';
 
 export function renderSettings(ctx) {
   const s = store.state.settings;
@@ -27,6 +31,7 @@ export function renderSettings(ctx) {
   return h('div', null,
     secTitle('ملفّي والخصوصية', { ic: 'user-shield' }),
     h('div', { class: 'group rows' },
+      h('button', { type: 'button', class: 'row', onclick: () => openNameSheet() }, h('span', { class: 'row-ic' }, icon('id-badge', 16)), h('span', { class: 'row-main' }, h('span', { class: 'row-sub' }, 'اسمي'), h('span', { class: 'row-title' }, s.name || 'ما كتبت اسمك')), icon('chevL', 16)),
       h('div', { class: 'row' }, h('span', { class: 'row-ic' }, icon('user', 16)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أنا'), h('span', { class: 'row-sub' }, s.gender === 'female' ? 'بيطلع قسم العناية بالمكتبة' : 'بتنحسب السعرات حسبه')),
         h('div', { class: 'seg mini-seg' }, [['male', 'شاب'], ['female', 'بنت']].map(([v, l]) => h('button', { type: 'button', 'aria-pressed': String((s.gender || store.state.sport.profile?.sex || 'male') === v), onclick: () => store.update((st) => { st.settings.gender = v; st.sport.profile = { ...st.sport.profile, sex: v }; }) }, l)))),
       toggleRow({ ic: 'lock', title: 'قفل التطبيق برمز', sub: 'رمز من 4 أرقام — قفل من الفضول، مش تشفير', checked: Boolean(s.lock?.on), onChange: (v) => { if (v) openPinSetup(() => ctx.refresh()); else { disableLock(); toast('انشال القفل'); } ctx.refresh(); } }),
@@ -35,7 +40,10 @@ export function renderSettings(ctx) {
           h('div', { class: 'chips' }, [[0, 'فوراً'], [60, 'دقيقة'], [300, '5 دقائق']].map(([v, l]) => h('button', { type: 'button', class: 'chip small', 'aria-pressed': String((s.lock.after ?? 60) === v), onclick: () => setLockAfter(v) }, l)))),
         toggleRow({ ic: 'fingerprint', title: 'البصمة', sub: 'إذا جوالك بيدعم', checked: Boolean(s.lock.bio), onChange: async (v) => { if (v) { if (!(await bioAvailable())) { toast('جهازك ما بيدعم البصمة لتطبيقات الويب.', { kind: 'warn' }); ctx.refresh(); return; } await enableBio(); } else disableBio(); ctx.refresh(); } }),
         h('button', { type: 'button', class: 'row', onclick: () => openPinSetup() }, h('span', { class: 'row-ic' }, icon('key', 16)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'غيّر الرمز')), icon('chevL', 16)),
-      ] : null),
+      ] : null,
+      h('button', { type: 'button', class: 'row', onclick: () => { resetTips(); toast('رجع الشرح — بيطلعلك بكل صفحة من جديد'); ctx.go('today'); } }, h('span', { class: 'row-ic' }, icon('circle-question', 16)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'الشرح من الأول'), h('span', { class: 'row-sub' }, 'بطاقة شرح صغيرة فوق كل صفحة')), icon('chevL', 16)),
+      h('button', { type: 'button', class: 'row', onclick: () => openPrivacy() }, h('span', { class: 'row-ic' }, icon('shield-halved', 16)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'سياسة الخصوصية'), isAdminNow() ? h('span', { class: 'row-sub' }, 'بتقدر تعدّلها من جوّا') : null), icon('chevL', 16)),
+      isAdminNow() ? h('button', { type: 'button', class: 'row', onclick: () => ctx.go('settings/admin') }, h('span', { class: 'row-ic' }, icon('chart-line', 16)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'لوحة المدير'), h('span', { class: 'row-sub' }, 'المستخدمين واستمرارهم')), icon('chevL', 16)) : null),
 
     // العناصر التلقائية اللي شلتها من صفحة المهام (الورد، الصيام، المحاسبة…): بترجّعها من هون
     Object.keys(s.todayOff || {}).length ? [
@@ -98,7 +106,17 @@ export function renderSettings(ctx) {
       h('button', { type: 'button', class: 'row', onclick: exportBackup }, h('span', { class: 'row-ic' }, icon('download', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'احفظ نسخة كملف'), h('span', { class: 'row-sub' }, 'خليها بدرايف أو أرسلها لحالك'))),
       h('button', { type: 'button', class: 'row', onclick: importBackup }, h('span', { class: 'row-ic' }, icon('upload', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'استرجع من ملف'), h('span', { class: 'row-sub' }, 'بيقبل نسخ التطبيق القديم كمان'))),
       h('button', { type: 'button', class: 'row', onclick: openSnapshots }, h('span', { class: 'row-ic' }, icon('refresh', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'نسخ تلقائية على الجهاز'), h('span', { class: 'row-sub' }, 'لقطة كل يوم (آخر 10) للرجوع عن أي خطأ')), icon('chevL', 18))),
-    h('p', { class: 'footer' }, `المنظومة الإنتاجية ${APP_VERSION}`));
+    h('p', { class: 'footer' }, `تطبيقي ${APP_VERSION}`));
+}
+
+function openNameSheet() {
+  openSheet('اسمي', (body, close) => {
+    const inp = h('input', { type: 'text', value: store.state.settings.name || '', placeholder: 'اسمك', maxlength: '40' });
+    const save = () => { const e = nameError(inp.value); if (e) { toast(e, { kind: 'warn' }); return; } const v = cleanName(inp.value); store.update((st) => { st.settings.name = v; }); close(); };
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+    fill(body, [h('label', { class: 'field' }, inp), h('button', { type: 'button', class: 'btn block', onclick: save }, 'احفظ')]);
+    setTimeout(() => inp.focus(), 250);
+  });
 }
 
 function agoText(ms) {

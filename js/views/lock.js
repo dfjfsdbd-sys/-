@@ -43,7 +43,7 @@ function showLock() {
   function draw() {
     fill(overlay, [h('div', { class: 'lk-in' },
       h('span', { class: 'lk-logo' }, icon('seedling', 26)),
-      h('b', null, 'المنظومة مقفولة'),
+      h('b', null, 'التطبيق مقفول'),
       h('small', null, 'دخّل رمزك'),
       h('div', { class: 'lk-dots' }, [0, 1, 2, 3].map((i) => h('i', { class: i < pin.length ? 'on' : '' }))),
       h('div', { class: 'lk-pad' }, ['1', '2', '3', '4', '5', '6', '7', '8', '9', c.bio ? 'bio' : '', '0', 'del'].map((k) => (k ? h('button', { type: 'button', class: k === 'bio' || k === 'del' ? 'g' : '', 'aria-label': k === 'bio' ? 'البصمة' : k === 'del' ? 'امسح' : k, onclick: () => press(k) }, k === 'bio' ? icon('fingerprint', 20) : k === 'del' ? icon('delete-left', 18) : k) : h('span')))),
@@ -94,7 +94,7 @@ export async function enableBio() {
   try {
     const cred = await navigator.credentials.create({ publicKey: {
       challenge: crypto.getRandomValues(new Uint8Array(16)),
-      rp: { name: 'المنظومة الإنتاجية' },
+      rp: { name: 'تطبيقي' },
       user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'manzuma', displayName: 'أنا' },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
       authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },

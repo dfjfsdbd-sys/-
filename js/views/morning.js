@@ -20,6 +20,7 @@ function firstOf(list, today) {
 }
 
 export function maybeMorningPrompt() {
+  if (document.body.classList.contains('wl-lock')) return; // شاشة الترحيب لسّا مفتوحة
   const today = logicalToday();
   try { if (localStorage.getItem(KEY) === today) return; } catch { return; }
   const od = overdue(today);
