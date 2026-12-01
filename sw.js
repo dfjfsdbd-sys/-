@@ -11,7 +11,7 @@
      التطبيق بيطلعلك «في نسخة جديدة — حدّث».
    ================================================================ */
 
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const CACHE = `manzumati-${VERSION}`;
 const RUNTIME = 'manzumati-runtime';
 
@@ -39,6 +39,7 @@ const SHELL = [
   './js/bag.js', './js/views/bag.js', './js/views/myroutine.js',
   './js/stats.js', './js/names.js', './js/views/welcome.js', './js/views/tips.js', './js/views/admin.js',
   './js/config.js', './js/pages.js', './js/views/privacy.js',
+  './js/calendar.js', './js/khushu.js', './js/views/khushu.js',
 ];
 const FONTS_CSS = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Amiri:wght@400;700&family=Amiri+Quran&display=swap';
 const FA_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';
