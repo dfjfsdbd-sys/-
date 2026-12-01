@@ -572,6 +572,8 @@ export function swipeable(el, { onLeft, onRight, leftLabel, rightLabel } = {}) {
   });
   el.addEventListener('pointermove', (e) => {
     if (x0 == null) return;
+    // المهمة مرفوعة للسحب بين الفترات: ما في سحب يمين/يسار
+    if (el.dataset.armed) { x0 = null; return; }
     const mx = e.clientX - x0, my = e.clientY - y0;
     if (!active) {
       if (Math.abs(my) > 12 && Math.abs(my) > Math.abs(mx)) { x0 = null; return; }

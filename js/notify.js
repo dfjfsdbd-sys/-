@@ -7,6 +7,7 @@ import { addDays, parseISO, toMin, fromMin, time12 } from './dates.js';
 import { sleepCfg, sleepTimes } from './sleep.js';
 import { fastingCfg, fastInfo, sunnahRemindCfg, QABLIYYA, sunnahOn, qada } from './fasting.js';
 import { prayerOn } from './worship.js';
+import { KH_PRAYERS, khushuOn, khushuRemindOn, khushuText } from './khushu.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 function stamp(dayIso, hhmm, plusMin = 0) {
@@ -102,6 +103,19 @@ function tick() {
       }
       const qk = `qd:${pd}:${k}`;
       if (qp[k] > 0 && !fired.has(qk)) { fired.add(qk); show(`عليك قضاء ${PRAYER_NAMES[k]}`, 'صلّيه بعد الفرض — ما بياخد غير 5 دقايق.', qk); }
+    }
+  }
+  // تذكير الخشوع: قبل الأذان بعشر دقايق، بآية أو حديث صحيح
+  if (khushuOn() && khushuRemindOn()) {
+    for (const k of KH_PRAYERS) {
+      const pd = k === 'fajr' ? cal : day;
+      const a = adhanFor(pd);
+      if (!a[k] || (toMin(a[k]) - 10 + 1440) % 1440 !== nowMin || prayerOn(pd, k)) continue;
+      const key = `kh:${pd}:${k}`;
+      if (fired.has(key)) continue;
+      fired.add(key);
+      const { text } = khushuText(pd, k);
+      show(`${PRAYER_NAMES[k]} بعد 10 دقايق — استحضر الخشوع`, `${text.t.replace(/[«»]/g, '').slice(0, 120)} (${text.src})`, key);
     }
   }
   if (s.prayers) {

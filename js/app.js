@@ -26,6 +26,7 @@ import { openWelcome, needsWelcome } from './views/welcome.js';
 import { tipFor } from './views/tips.js';
 import { pingStats, tickUse, checkAdmin, isAdminNow } from './stats.js';
 import { renderAdmin } from './views/admin.js';
+import { renderKhushu } from './views/khushu.js';
 import { startReminders } from './notify.js';
 import { markChanged, armDrive, driveCfg, onDriveChange } from './drive.js';
 import { maybeMorningPrompt } from './views/morning.js';
@@ -55,6 +56,7 @@ const ROUTES = {
   'tracks/care': { tab: 'tracks', parent: 'tracks', title: 'العناية', render: renderCare, actions: careActions },
   'tracks/prayers': { tab: 'tracks', parent: 'tracks/worship', title: 'الصلوات والسنن', render: renderPrayers },
   'tracks/sunnah': { tab: 'tracks', parent: 'tracks/prayers', title: 'السنن', render: renderSunnah },
+  'tracks/khushu': { tab: 'tracks', parent: 'tracks/prayers', title: 'الخشوع', render: renderKhushu },
   'tracks/adhkar': { tab: 'tracks', parent: 'tracks/worship', title: 'الأذكار', render: renderAdhkarPage },
   'tracks/duas': { tab: 'tracks', parent: 'tracks/adhkar', title: 'الأدعية والعدّاد', render: renderDuas, actions: duasActions },
   'tracks/fasting': { tab: 'tracks', parent: 'tracks/worship', title: 'الصيام', render: renderFasting },

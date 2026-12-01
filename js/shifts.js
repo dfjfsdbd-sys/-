@@ -5,7 +5,37 @@ import { daysBetween, addDays } from './dates.js';
 export const SHIFT_NAMES = { home: 'بالبيت', work: 'بالشغل' };
 export const SHIFT_ICON = { home: 'house', work: 'briefcase' };
 
+// أيام بعينها تغيّرت (إجازة = بالبيت بيوم شغل، أو شغل زيادة بيوم بيت) — بلا ما يتغيّر نظام النوبة
+const overrides = () => store.state.settings.shift?.overrides || {};
+export const shiftOverride = (dayIso) => overrides()[dayIso] || null;
+export function setShiftOverrides(days, kind, reason = '') {
+  store.update((s) => {
+    const o = { ...(s.settings.shift.overrides || {}) };
+    for (const d of days) {
+      const base = baseShift(d);
+      if (!kind || !base || base.kind === kind) delete o[d]; else o[d] = { kind, reason: String(reason || '').slice(0, 80) };
+    }
+    s.settings.shift.overrides = o;
+  });
+}
 export function shiftOn(dayIso) {
+  const base = baseShift(dayIso);
+  if (!base) return null;
+  const o = overrides();
+  if (!Object.keys(o).length) return base;
+  // النوع الفعلي لكل يوم، وطول «المرحلة» الحقيقية بعد الإجازات (مثلاً شغل يومين ← إجازة 3 ← شغل يومين)
+  const kindOf = (d) => o[d]?.kind || baseShift(d)?.kind;
+  const k = kindOf(dayIso);
+  let back = 0, fwd = 0;
+  while (back < 40 && kindOf(addDays(dayIso, -(back + 1))) === k) back += 1;
+  while (fwd < 40 && kindOf(addDays(dayIso, fwd + 1)) === k) fwd += 1;
+  const ov = o[dayIso];
+  return {
+    ...base, kind: k, index: back, dayNo: back + 1, length: back + fwd + 1, first: back === 0, last: fwd === 0,
+    override: Boolean(ov), leave: Boolean(ov) && k === 'home', extra: Boolean(ov) && k === 'work', reason: ov?.reason || '',
+  };
+}
+function baseShift(dayIso) {
   const sh = store.state.settings.shift;
   if (!sh?.enabled || !sh.start || !Array.isArray(sh.pattern) || !sh.pattern.length) return null;
   const cycle = sh.pattern.reduce((a, p) => a + (Number(p.days) || 0), 0);
