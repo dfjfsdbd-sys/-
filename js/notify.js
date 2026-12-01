@@ -19,7 +19,7 @@ export function googleCalendarUrl(t, day) {
   const date = t.date || day;
   const start = stamp(date, t.time);
   const end = stamp(date, t.time, Math.max(15, t.estimate || 30));
-  const p = new URLSearchParams({ action: 'TEMPLATE', text: t.title, dates: `${start}/${end}`, details: t.notes || 'من المنظومة الإنتاجية' });
+  const p = new URLSearchParams({ action: 'TEMPLATE', text: t.title, dates: `${start}/${end}`, details: t.notes || 'من تطبيقي' });
   if (t.recur?.type === 'daily') p.set('recur', 'RRULE:FREQ=DAILY');
   if (t.recur?.type === 'weekly' && t.recur.days?.length) p.set('recur', `RRULE:FREQ=WEEKLY;BYDAY=${t.recur.days.map((d) => ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'][d]).join(',')}`);
   if (t.recur?.type === 'monthly') p.set('recur', 'RRULE:FREQ=MONTHLY');

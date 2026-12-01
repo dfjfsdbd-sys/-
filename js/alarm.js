@@ -87,7 +87,7 @@ export async function keepAwake(on) {
 
 /* ---------- منبّه الجوال (أندرويد) ---------- */
 export const isAndroid = () => /android/i.test(navigator.userAgent || '');
-export function phoneAlarmUrl(hhmm, label = 'المنظومة') {
+export function phoneAlarmUrl(hhmm, label = 'تطبيقي') {
   const [hh, mm] = hhmm.split(':').map(Number);
   return `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${hh};i.android.intent.extra.alarm.MINUTES=${mm};S.android.intent.extra.alarm.MESSAGE=${encodeURIComponent(label)};B.android.intent.extra.alarm.SKIP_UI=false;end`;
 }

@@ -22,6 +22,10 @@ import { renderCommit, commitActions } from './views/commit.js';
 import { renderRewards, rewardsActions } from './views/rewards.js';
 import { renderSettings } from './views/settings.js';
 import { renderMyRoutine, myRoutineActions } from './views/myroutine.js';
+import { openWelcome, needsWelcome } from './views/welcome.js';
+import { tipFor } from './views/tips.js';
+import { pingStats, tickUse, checkAdmin, isAdminNow } from './stats.js';
+import { renderAdmin } from './views/admin.js';
 import { startReminders } from './notify.js';
 import { markChanged, armDrive, driveCfg, onDriveChange } from './drive.js';
 import { maybeMorningPrompt } from './views/morning.js';
@@ -69,6 +73,7 @@ const ROUTES = {
   'progress/rewards': { tab: 'progress', parent: 'progress', title: 'المكافآت والعقوبات', render: renderRewards, actions: rewardsActions },
   settings: { tab: 'settings', title: 'روتيني', render: renderMyRoutine, actions: myRoutineActions },
   'settings/all': { tab: 'settings', parent: 'settings', title: 'الإعدادات', render: renderSettings },
+  'settings/admin': { tab: 'settings', parent: 'settings/all', title: 'لوحة المدير', render: renderAdmin },
   'settings/routine': { tab: 'settings', parent: 'settings', title: () => (store.state.settings.shift?.enabled ? 'روتيني حسب النوبة' : 'روتيني اليومي'), render: renderRoutine, actions: () => h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'بند جديد', onclick: () => openRoutineItem(routineTab(), null) }, icon('plus', 20)) },
   'settings/sleep': { tab: 'settings', parent: 'settings', title: 'الروتين الثابت والنوم', render: renderSleep },
 };
@@ -147,6 +152,9 @@ function render({ dir = null, scroll = null } = {}) {
   let page;
   try {
     const content = route.render(ctx);
+    // الشرح بكل صفحة: أول مرة بس
+    const tip = tipFor(current.key, ctx);
+    if (tip && content?.prepend) content.prepend(tip);
     if (route.parent) {
       const title = typeof route.title === 'function' ? route.title(ctx) : (ctx.title || route.title);
       page = h('div', { class: 'page' },
@@ -194,6 +202,7 @@ function dayTick() {
   try { applyRoutines(d); } catch (e) { console.warn(e); }
   // التخطيط: اللي ما انعمل من أسبوع خلص بيرجع للصندوق
   try { rollWeeks(d); } catch (e) { console.warn(e); }
+  try { pingStats(d); } catch (e) { console.warn(e); }
   dailySnapshot(d);
   if (!first) render();
 }
@@ -227,10 +236,13 @@ async function boot() {
     if (legacy && !store.state.tasks.length && !store.state.habits.length) {
       store.replaceAll(fromLegacy(legacy));
       setTimeout(() => toast('نقلنا بياناتك من النسخة القديمة. كل شي محفوظ.', { duration: 6000 }), 900);
-    } else if (fresh && !legacy && !driveCfg().connected) {
-      // جهاز جديد: يمكن عندك نسخة بدرايف
-      setTimeout(() => toast('عندك نسخة على جوجل درايف؟', { action: 'رجّعها', duration: 9000, onAction: () => go('settings/all') }), 1500);
     }
+  }
+  // أول دخول: شاشة الترحيب (فيها «تابع مع جوجل» اللي بيرجّع معلوماتك إذا كانت على درايف)
+  const welcome = needsWelcome();
+  if (!welcome && fresh && !driveCfg().connected) {
+    // (احتياط) جهاز جديد بلا شاشة ترحيب: يمكن عندك نسخة بدرايف
+    setTimeout(() => toast('عندك نسخة على جوجل درايف؟', { action: 'رجّعها', duration: 9000, onAction: () => go('settings/all') }), 1500);
   }
   if (!store.state.settings.appStartDay) store.update((s) => { s.settings.appStartDay = logicalToday(); }, { silent: true });
   // قفل التطبيق بالرمز (إذا مفعّل) قبل ما يبيّن شي
@@ -253,13 +265,20 @@ async function boot() {
   if (/[?&]add=1/.test(location.hash)) { history.replaceState(null, '', '#/today'); setTimeout(() => openCapture(), 350); }
   // مشاركة من تطبيق تاني (يوتيوب): الرابط بيوصل بالعنوان
   handleShareTarget();
-  setInterval(() => { dayTick(); paintSky(); }, 60000);
+  setInterval(() => { dayTick(); paintSky(); tickUse(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { dayTick(); render(); armDrive(); if (current.key === 'today') setTimeout(maybeMorningPrompt, 600); } });
   if (current.key === 'today') setTimeout(maybeMorningPrompt, 1200);
   armDrive();
   onDriveChange(() => { if (current.key === 'settings/all' && !sheetOpen()) render(); });
-  if (!hasLocation()) setTimeout(() => locate().then((r) => { if (r) render(); }), 1800);
-  else if (store.state.settings.prayer.lastLocCheck !== logicalToday()) locate({ silent: true });
+  // حساب المدير: «لوحة المدير» بتطلع بالإعدادات بس إذا الجهاز فاتح بحسابه بجوجل
+  const adminCheck = () => { const was = isAdminNow(); checkAdmin(driveCfg().email).then((yes) => { if (yes !== was && current.key === 'settings/all' && !sheetOpen()) render(); }).catch(() => {}); };
+  adminCheck();
+  onDriveChange(adminCheck);
+  // الموقع: شاشة الترحيب بتطلبه بنفسها، فما منطلبه فوقها
+  if (welcome) openWelcome(() => { render(); pingStats(); });
+  else if (!hasLocation()) setTimeout(() => locate().then((r) => { if (r) render(); }), 1800);
+  if (hasLocation() && store.state.settings.prayer.lastLocCheck !== logicalToday()) locate({ silent: true });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pingStats(); });
   startReminders();
   registerSW();
 }

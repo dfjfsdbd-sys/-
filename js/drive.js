@@ -117,8 +117,9 @@ async function upload() {
 }
 async function rememberEmail() {
   try {
-    const j = await (await dfetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)')).json();
-    if (j?.user?.emailAddress) { cfg.email = j.user.emailAddress; saveCfg(); }
+    // الإيميل بيضل على الجهاز بس (مشان نعرف شو الحساب بالمرة الجاية)، والاسم لشاشة أول دخول
+    const j = await (await dfetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)')).json();
+    if (j?.user?.emailAddress) { cfg.email = j.user.emailAddress; cfg.name = j.user.displayName || cfg.name || ''; saveCfg(); }
   } catch { /* */ }
 }
 
@@ -213,6 +214,7 @@ const SHARE_FOLDER = 'المنظومة الإنتاجية — صور المشا�
 const PDF_FOLDER = 'المنظومة الإنتاجية — ملفات المحاضرات';
 export const driveHasToken = () => tokenValid();
 export const driveSignIn = () => getToken(false);
+export const driveTokenSilent = () => getToken(true);
 const folders = new Map();
 function folderNamed(name, description) {
   if (!folders.has(name)) {
