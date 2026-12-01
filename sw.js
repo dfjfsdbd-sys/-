@@ -11,7 +11,7 @@
      التطبيق بيطلعلك «في نسخة جديدة — حدّث».
    ================================================================ */
 
-const VERSION = '2.5.4';
+const VERSION = '2.9.1';
 const CACHE = `manzumati-${VERSION}`;
 const RUNTIME = 'manzumati-runtime';
 
@@ -33,7 +33,10 @@ const SHELL = [
   './js/views/insight.js', './js/views/exams.js', './share.html', './js/hifz.js', './js/views/hifz.js', './js/alarm.js', './js/views/bedside.js',
   './js/projects.js', './js/views/projects.js', './js/fasting.js', './js/views/fasting.js', './js/data/duas.js', './js/views/duas.js',
   './js/suggest.js', './js/views/ytshare.js', './js/qaudio.js', './js/badges.js', './js/views/badges.js', './js/views/lock.js',
-  './js/care.js', './js/views/care.js',
+  './js/care.js', './js/views/care.js', './js/shopping.js',
+  './js/sunan.js', './js/data/sunan.js', './js/views/prayers.js', './js/views/sunnah.js',
+  './js/planning.js', './js/views/planweek.js',
+  './js/bag.js', './js/views/bag.js', './js/views/myroutine.js',
 ];
 const FONTS_CSS = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Amiri:wght@400;700&family=Amiri+Quran&display=swap';
 const FA_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';
