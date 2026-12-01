@@ -4,7 +4,7 @@
 import { h, icon, toast, haptic, fill, swipeable, openActions, openPicker } from '../ui.js';
 import { store } from '../store.js';
 import { logicalToday, periodsFor, adhanFor, currentPeriod, nextPrayer, nowMinOfLogical, PERIODS, PRAYERS, PRAYER_NAMES, PERIOD_SKY, hasLocation } from '../prayer.js';
-import { tasksOn, overdue, inbox, deadlines, isDoneOn, setDone, moveTask, periodOf, TAGS, RECUR_LABEL, addTask } from '../tasks.js';
+import { tasksOn, overdue, inbox, deadlines, isDoneOn, setDone, moveTask, periodOf, TAGS, RECUR_LABEL, addTask, updateTask } from '../tasks.js';
 import { WEEKDAYS, MONTHS, hijriDate, dayLabel, addDays, daysBetween, time12, fromMin, toMin, shortDate, parseISO, WEEK_START, weekStartOf, daysText, inDaysText, minutesText, tasksText } from '../dates.js';
 import { shiftSummary } from '../shifts.js';
 import { prayerOn, setPrayer, PRAYER_STATUS, adhkarDone, setAdhkarDone, adhkarSettings, allAdhkarLists, wirdToday, readQuranTo, unreadQuran } from '../worship.js';
@@ -35,6 +35,7 @@ import { WHEN_LABEL } from '../data/sunan.js';
 import { openQadaSheet } from './prayers.js';
 import { bagState, qtyOf, toggleBagItem, bagPlace, setBagPlace, bagHiddenToday, hideBagToday } from '../bag.js';
 import { openBag, leaveText } from './bag.js';
+import { khushuCard } from './khushu.js';
 import { openCareRoutine } from './care.js';
 
 let doneOpen = false;
@@ -252,6 +253,8 @@ function stations(today, items) {
       h('button', { type: 'button', class: 'tip-x', 'aria-label': 'فهمت', onclick: () => { try { localStorage.setItem(TIP_KEY, '1'); } catch { /* */ } tip.remove(); } }, icon('close', 12)));
     wrap.append(tip);
   }
+  // تذكير الخشوع قبل الصلاة الجاية
+  { const kc = khushuCard(today); if (kc) wrap.append(kc); }
   // شرح «تعهّد أساسي/ثانوي» صار بصفحة التعهّد بس — هون العلامة الصغيرة على المهمة بتكفي
   // المشتريات «لحالها»: فوق المحطات
   if (shopPlace() === 'alone') { const sc = shopCards(today); if (sc) wrap.append(h('div', { class: 'shp-alone' }, sc)); }
@@ -282,7 +285,7 @@ function stations(today, items) {
     const sunCard = sunanPlace() === k ? sunanCard(today) : null;
     const bagC = bagPlace() === k ? bagCard(today) : null;
     const sun = sunCard || bagC ? h('div', { class: 'shp-wrap' }, sunCard, bagC) : null;
-    const block = h('section', { class: `st3${now ? ' now' : ''}${past ? ' past' : ''}${late ? ' late' : ''}${list.length || shops || sun ? '' : ' empty'}`, style: { '--sk': PERIOD_SKY[k] } },
+    const block = h('section', { class: `st3${now ? ' now' : ''}${past ? ' past' : ''}${late ? ' late' : ''}${list.length || shops || sun ? '' : ' empty'}`, style: { '--sk': PERIOD_SKY[k] }, 'data-period': k },
       h('div', { class: 'st3-h' },
         h('span', { class: 'st3-dot' }), h('span', { class: 'st3-nm' }, STATION_NAMES[k]), prChip, ...badges,
         h('button', { type: 'button', class: 'st3-tm', onclick: () => openCapture({ date: today, period: k }), 'aria-label': `أضف مهمة ${STATION_NAMES[k]}` }, `${time12(fromMin(p[k].from))} — ${time12(fromMin(p[k].to))}`)),
@@ -296,7 +299,7 @@ function stations(today, items) {
     wrap.append(block);
   });
   const any = sortItems(items.filter((x) => !x.station && !x.done && !x.skipped));
-  if (any.length) wrap.append(h('section', { class: 'st3' }, h('div', { class: 'st3-h' }, h('span', { class: 'st3-dot', style: { background: 'var(--ink3)' } }), h('span', { class: 'st3-nm' }, 'بأي وقت اليوم')), h('div', { class: 'st3-list' }, any.map((x) => card(x, today)))));
+  if (any.length) wrap.append(h('section', { class: 'st3', 'data-period': 'any' }, h('div', { class: 'st3-h' }, h('span', { class: 'st3-dot', style: { background: 'var(--ink3)' } }), h('span', { class: 'st3-nm' }, 'بأي وقت اليوم')), h('div', { class: 'st3-list' }, any.map((x) => card(x, today)))));
   return wrap;
 }
 /* ---------- المشتريات: قائمة بتنطوي (للبيت / للشغل / بأي مكان) ---------- */
@@ -568,21 +571,41 @@ function card(x, today, { backlogMode = false } = {}) {
   }, avatar,
   h('div', { class: 'task-info' }, h('div', { class: 'task-title' }, h('span', null, titleOf(x)), ...chips), h('div', { class: 'task-meta-preview' }, meta)),
   check);
+  // ضغطة مطوّلة: المهمة العادية (مش المتكرّرة) بترتفع — إذا حرّكتها بتنسحب لفترة تانية، وإذا فلتّها بلا تحريك بتنفتح للتعديل متل قبل.
+  // التلقائية (الورد، الصيام…) والمتكرّرة: الضغطة المطوّلة بتفتح خياراتها متل قبل.
+  const draggable = x.kind === 'task' && !x.t.recur && !x.done && !x.skipped;
   let lp = 0, moved = false;
   el.addEventListener('pointerdown', (e) => {
+    if (e.button > 0 || e.target.closest('button')) return;
     moved = false; const x0 = e.clientX, y0 = e.clientY;
-    const mv = (ev) => { if (Math.abs(ev.clientX - x0) > 8 || Math.abs(ev.clientY - y0) > 8) { moved = true; clearTimeout(lp); } };
+    let armed = false, drag = null, finished = false;
+    const mv = (ev) => {
+      if (armed) { if (!drag) drag = startDrag(el, x, ev); else drag.move(ev); return; }
+      if (Math.abs(ev.clientX - x0) > 8 || Math.abs(ev.clientY - y0) > 8) { moved = true; clearTimeout(lp); }
+    };
     el.addEventListener('pointermove', mv);
-    // ضغطة مطوّلة: المهمة العادية بتنفتح للتعديل، والتلقائية (الورد، الصيام…) بتطلع خياراتها
     lp = setTimeout(() => {
       if (moved) return;
-      el.dataset.lp = '1'; haptic('select');
+      haptic('select');
+      if (draggable) { armed = true; el.dataset.armed = '1'; el.classList.add('lifting'); try { el.setPointerCapture?.(e.pointerId); } catch { /* */ } return; }
+      el.dataset.lp = '1';
       if (x.kind === 'task') openTaskForm(x.t.id, { day: today }); else itemActions(x, today);
-    }, 560);
-    const up = () => { clearTimeout(lp); el.removeEventListener('pointermove', mv); };
-    el.addEventListener('pointerup', up, { once: true });
-    el.addEventListener('pointercancel', up, { once: true });
+    }, 450);
+    const fin = (ev, cancelled) => {
+      if (finished) return; finished = true;
+      clearTimeout(lp); el.removeEventListener('pointermove', mv);
+      el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onCancel);
+      if (!armed) return;
+      el.dataset.lp = '1'; delete el.dataset.armed; el.classList.remove('lifting');
+      if (drag) drag.end(ev, cancelled);
+      else if (!cancelled) openTaskForm(x.t.id, { day: today });
+    };
+    const onUp = (ev) => fin(ev, false), onCancel = (ev) => fin(ev, true);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointercancel', onCancel);
   });
+  // وهي مرفوعة: ما منخلّي الصفحة تمرق تحت الإصبع
+  el.addEventListener('touchmove', (e) => { if (el.dataset.armed) e.preventDefault(); }, { passive: false });
   el.addEventListener('click', (e) => {
     if (el.dataset.lp) { delete el.dataset.lp; return; }
     if (Date.now() - Number(el.dataset.swipedAt || 0) < 500) return;
@@ -601,6 +624,50 @@ function card(x, today, { backlogMode = false } = {}) {
   return el;
 }
 
+/* ---------- سحب المهمة لفترة تانية ---------- */
+function startDrag(el, x, ev) {
+  const r = el.getBoundingClientRect();
+  const ghost = el.cloneNode(true);
+  ghost.classList.add('drag-ghost'); ghost.classList.remove('lifting');
+  Object.assign(ghost.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px` });
+  document.body.append(ghost);
+  el.classList.add('drag-src');
+  document.body.classList.add('dragging-task');
+  const offY = ev.clientY - r.top;
+  let zone = null, lastY = ev.clientY, scrollT = 0;
+  const zoneAt = (cx, cy) => document.elementFromPoint(cx, cy)?.closest('.st3[data-period]') || null;
+  const setZone = (z) => {
+    if (z === zone) return;
+    zone?.classList.remove('drop-on');
+    zone = z;
+    if (zone && zone.dataset.period !== x.station && !(zone.dataset.period === 'any' && !x.station)) { zone.classList.add('drop-on'); haptic('select'); }
+  };
+  // قرب طرف الشاشة: الصفحة بتمشي لحالها
+  const auto = () => {
+    const edge = 90, bottom = innerHeight - 120;
+    const dy = lastY < edge ? -14 : lastY > bottom ? 14 : 0;
+    if (dy) { window.scrollBy(0, dy); setZone(zoneAt(innerWidth / 2, lastY)); }
+    scrollT = requestAnimationFrame(auto);
+  };
+  scrollT = requestAnimationFrame(auto);
+  const move = (e) => { lastY = e.clientY; ghost.style.top = `${e.clientY - offY}px`; setZone(zoneAt(e.clientX, e.clientY)); };
+  const end = (e, cancelled) => {
+    cancelAnimationFrame(scrollT);
+    ghost.remove(); el.classList.remove('drag-src'); document.body.classList.remove('dragging-task');
+    zone?.classList.remove('drop-on');
+    const to = zone?.dataset.period;
+    if (cancelled || !to) return;
+    const target = to === 'any' ? null : to;
+    if (target === (x.station || null)) return;
+    const t = x.t, from = { period: t.period ?? null, time: t.time ?? null };
+    haptic('success');
+    updateTask(t.id, { period: target, time: null });
+    toast(target ? `انتقلت لـ${STATION_NAMES[target]}` : 'انتقلت لـ«بأي وقت اليوم»', { action: 'تراجع', onAction: () => updateTask(t.id, from) });
+  };
+  move(ev);
+  return { move, end };
+}
+
 /* ---------- ملخّص التعهّد ---------- */
 function commitSummary(ctx, today) {
   if (!commitActive()) return null;
@@ -611,9 +678,9 @@ function commitSummary(ctx, today) {
   return h('div', null,
     h('div', { class: 'section-title' }, h('span', null, icon('seedling', 12), 'التعهّد'), h('i', { class: 'st-line' })),
     h('button', { type: 'button', class: 'cs-card', onclick: () => ctx.go('progress/commit') },
-      h('span', { class: 'cs-ring', style: { '--p': pct } }, h('b', null, String(st.dayNumber))),
+      h('span', { class: 'cs-ring', style: { '--p': pct } }, h('b', null, st.completed ? icon('check', 12) : String(st.remaining))),
       h('span', { class: 'cs-main' },
-        h('b', null, `${store.state.commitment.reward || 'التعهّد'} — اليوم ${st.dayNumber} من ${st.totalDays}`),
+        h('b', null, `${store.state.commitment.reward || 'التعهّد'} — ${st.completed ? 'أتممت المدة' : `باقي ${daysText(st.remaining)}`}`),
         h('small', null, `${ok} من ${lv.items.length} شروط اليوم · نسبة اليوم ${Math.round(lv.pct * 100)}%`),
         h('span', { class: 'cs-chain' }, days.map((d) => {
           const v = d === today ? 'today' : dayVerdict(d);

@@ -15,6 +15,7 @@ import { openCounter } from './duas.js';
 import { khatmaPlanCard } from './khatma.js';
 import { askCard, prayersText, slotsFor } from './prayers.js';
 import { renderHifz, hifzActions } from './hifz.js';
+import { KH_LEVELS, khushuOn, khushuSunnahOn, khushuOf, setKhushu } from '../khushu.js';
 
 const ADHKAR_ID_ORDER = ['morning', 'evening', 'prayer', 'sleep', 'wake'];
 
@@ -151,6 +152,14 @@ export function openPrayerSheet(day, key) {
   const today = logicalToday();
   let unsub = null;
   openSheet(null, (body, close) => {
+    // الخشوع: خمس درجات (للفرض كبيرة، وللسنّة صغيرة إذا مفعّلة)
+    function khRow(k, main, onPicked) {
+      const cur = khushuOf(day, k);
+      return h('div', { class: `kh-ask${main ? '' : ' sm'}` },
+        main ? h('div', { class: 'kh-q' }, icon('heart', 11), h('b', null, 'كيف كان خشوعك؟'), h('small', null, 'ما حدا بيشوفه غيرك')) : null,
+        h('div', { class: 'kh-lv' }, KH_LEVELS.map((L) => h('button', { type: 'button', class: cur === L.n ? 'on' : '', 'aria-pressed': String(cur === L.n), 'aria-label': L.name,
+          onclick: (e) => { e.stopPropagation(); setKhushu(day, k, L.n); haptic('select'); onPicked?.(); } }, icon(L.icon, main ? 15 : 11), main ? h('span', null, L.name) : null))));
+    }
     function slotCard(sl, before) {
       const on = Boolean(sunnahOn(day)[sl.k]);
       return h('div', { class: `ps2-step${on ? ' ok' : ''}` },
@@ -158,7 +167,8 @@ export function openPrayerSheet(day, key) {
           h('span', { class: 'ps2-r num' }, String(sl.rak)),
           h('span', { class: 'ps2-in' }, h('b', null, before ? 'السنّة القبلية' : 'السنّة البعدية'),
             h('small', null, `${rakText(sl.rak)} — ${sl.extra ? (key === 'asr' ? 'مستحبّة قبل الفرض' : 'بين الأذان والإقامة') : before ? (key === 'fajr' ? 'خيرٌ من الدنيا وما فيها' : 'بالبيت قبل ما تنزل') : 'بعد الفرض'}`)),
-          h('span', { class: 'ps2-tg' }, on ? [icon('check', 10), 'صلّيتها'] : 'صلّيتها؟')));
+          h('span', { class: 'ps2-tg' }, on ? [icon('check', 10), 'صلّيتها'] : 'صلّيتها؟')),
+        on && khushuOn() && khushuSunnahOn() ? khRow(sl.k, false) : null);
     }
     function render() {
       const st = prayerOn(day, key);
@@ -174,9 +184,11 @@ export function openPrayerSheet(day, key) {
         haptic(v === 'missed' ? 'warn' : 'success');
         if (v && v !== 'missed') toast(`تقبّل الله — ${v === 'jamaah' ? 'بالجامع جماعة' : PRAYER_STATUS[v].label}`);
         else if (r === 'added') toast(`انضافت للقضاء — صلّيها لما تقدر، والله يتقبّل`);
-        // إذا في سنّة بعدية لسّا ما صلّيتها منخلّي النافذة لتعلّمها، وإلا منسكّر
-        if (!v || !after.some((sl) => !sunnahOn(day)[sl.k])) close();
+        // إذا في سنّة بعدية لسّا ما صلّيتها، أو لسّا ما قيّمت الخشوع، منخلّي النافذة؛ وإلا منسكّر
+        const needKh = v && v !== 'missed' && khushuOn() && khushuOf(day, key) == null;
+        if (!v || (!needKh && !after.some((sl) => !sunnahOn(day)[sl.k]))) close();
       };
+      const afterKh = () => { if (!after.some((sl) => !sunnahOn(day)[sl.k])) setTimeout(() => close(), 380); };
       const fardBtn = (k, ic, label) => h('button', { type: 'button', class: `ps2-s ${k}${st === k ? ' on' : ''}`, 'aria-pressed': String(st === k), onclick: () => pick(k) }, icon(ic, 14), label);
       fill(body, [
         h('div', { class: 'ps2-h' },
@@ -193,7 +205,8 @@ export function openPrayerSheet(day, key) {
                 h('span', { class: 'ps2-mi' }, icon('mosque', 18)),
                 h('span', { class: 'ps2-in' }, h('b', null, 'بالجامع جماعة'), h('small', null, 'أجرها 27 درجة')),
                 h('span', { class: 'ps2-pts num', dir: 'ltr' }, st === 'jamaah' ? icon('check', 14) : `+${PRAYER_STATUS.jamaah.pts}`)),
-              h('div', { class: 'ps2-3' }, fardBtn('ontime', 'check', 'بوقتها'), fardBtn('late', 'clock', 'متأخرة'), fardBtn('missed', 'close', 'فاتتني')))),
+              h('div', { class: 'ps2-3' }, fardBtn('ontime', 'check', 'بوقتها'), fardBtn('late', 'clock', 'متأخرة'), fardBtn('missed', 'close', 'فاتتني')),
+              st && st !== 'missed' && khushuOn() ? khRow(key, true, afterKh) : null)),
           qn ? h('div', { class: 'ps2-step' },
             h('div', { class: 'wp-qr' },
               h('span', { class: 'wp-qri' }, icon('rotate-left', 13)),

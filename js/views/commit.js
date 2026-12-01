@@ -33,10 +33,13 @@ export function renderCommit(ctx) {
   return h('div', null,
     h('div', { class: 'cm-big' },
       ring(st.pct, 120, { stroke: 9, color: 'var(--good)' }),
-      h('div', { class: 'cmb-center' }, h('small', null, 'اليوم'), h('b', { class: 'num' }, String(st.dayNumber)), h('small', null, `من ${st.totalDays}`)),
+      // بالدائرة: كم باقي (أحمس من كم مضى)
+      h('div', { class: 'cmb-center' }, st.completed
+        ? [h('small', null, 'أتممت'), h('b', { class: 'num' }, icon('check', 22)), h('small', null, 'المدة')]
+        : [h('small', null, 'باقي'), h('b', { class: 'num' }, String(st.remaining)), h('small', null, st.remaining === 1 ? 'يوم' : st.remaining === 2 ? 'يومين' : st.remaining <= 10 ? 'أيام' : 'يوم')]),
       h('div', { class: 'cmb-info' },
-        h('small', null, 'تتجهّز لـ'), h('strong', null, c.reward),
-        h('span', null, st.completed ? 'أتممت المدة — بارك الله فيك' : `باقي ${daysText(st.remaining)} سليمة — حتى ${shortDate(st.endIso)}`))),
+        h('small', null, 'هدفك'), h('strong', null, c.reward),
+        h('span', null, st.completed ? 'أتممت المدة — بارك الله فيك' : `اليوم ${st.dayNumber} من ${st.totalDays} — بتخلص ${shortDate(st.endIso)}`))),
     h('div', { class: 'cmh-nums', style: { margin: '12px 16px 0' } },
       h('div', null, h('b', { class: 'num good' }, String(st.done + (st.todayDone ? 1 : 0))), h('small', null, 'مكتمل')),
       h('div', null, h('b', { class: 'num bad' }, String(st.broken)), h('small', null, 'ناقص')),
@@ -101,12 +104,12 @@ function openStart() {
   openSheet('تعهّد جديد', (body, close) => {
     function render() {
       fill(body, [
-        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'شو عم تتجهّز له؟'), h('input', { type: 'text', value: d.reward, placeholder: 'متل: الاستعداد للزواج', 'data-autofocus': true, oninput: (e) => { d.reward = e.target.value; } })),
+        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'شو هدفك من التعهّد؟'), h('input', { type: 'text', value: d.reward, placeholder: 'متل: الاستعداد للزواج', 'data-autofocus': true, oninput: (e) => { d.reward = e.target.value; } })),
         h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'المدة (أيام كاملة)'), chips([30, 40, 60, 90, 120].map((n) => ({ value: n, label: `${n} يوم` })), d.days, (v) => { d.days = v; render(); })),
         h('div', { class: 'rows sheet-rows' }, toggleRow({ title: 'الصلوات الخمس من الشروط', checked: d.includePrayers, onChange: (v) => { d.includePrayers = v; } })),
         h('p', { class: 'hint' }, 'بعد البداية بتختار الشروط: الأذكار، الورد، والعادات (أساسية أو ثانوية).'),
         h('button', { type: 'button', class: 'btn block', onclick: async () => {
-          if (!d.reward.trim()) { toast('اكتب شو عم تتجهّز له.', { kind: 'warn' }); return; }
+          if (!d.reward.trim()) { toast('اكتب هدفك.', { kind: 'warn' }); return; }
           if (commitActive() && !(await confirmSheet('تعهّد جديد', 'في تعهّد شغّال. بدك تنهيه وتبدأ جديد؟ السجلّ بيضل.', 'ابدأ الجديد', { danger: false }))) return;
           startCommitment({ reward: d.reward.trim(), days: d.days, includePrayers: d.includePrayers });
           close(); toast('بدأ التعهّد — الله يوفّقك'); setTimeout(() => openReqPicker(), 400);
@@ -154,7 +157,7 @@ function openManage() {
       if (!c) { close(); return; }
       const set = (patch) => { store.update((s) => { Object.assign(s.commitment, patch); }); render(); };
       fill(body, [
-        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'تتجهّز لـ'), h('input', { type: 'text', value: c.reward, onchange: (e) => set({ reward: e.target.value.trim() || c.reward }) })),
+        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'هدفك'), h('input', { type: 'text', value: c.reward, onchange: (e) => set({ reward: e.target.value.trim() || c.reward }) })),
         h('div', { class: 'two' },
           h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'المدة (أيام)'), h('input', { type: 'number', value: c.durationDays, onchange: (e) => set({ durationDays: Math.max(7, Number(e.target.value) || c.durationDays) }) })),
           h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'البداية'), h('button', { type: 'button', class: 'select-btn', onclick: () => openDatePicker({ value: c.startDate, today: logicalToday(), title: 'تاريخ البداية', onPick: (v) => { if (v && v <= logicalToday()) { store.update((s) => { s.commitment.startDate = v; s.commitment.weeks = {}; s.commitment.closed = {}; }); render(); } } }) }, icon('calendar', 16), h('span', { class: 'sb-val' }, shortDate(c.startDate))))),

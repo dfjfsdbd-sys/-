@@ -11,6 +11,7 @@ import {
 import { invalidateDay } from '../commit.js';
 import { committedList, dueOn, sunnaDone, isCommitted } from '../sunan.js';
 import { secTitle } from './components.js';
+import { weekPct } from '../khushu.js';
 import { openPrayerSheet, prayerWeek } from './worship.js';
 import { openDaySheet } from './daysheet.js';
 
@@ -76,6 +77,13 @@ export function renderPrayers(ctx) {
     h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'السنن'),
       h('span', { class: 'row-sub' }, cl.length ? `ملتزم بـ ${sunanText(cl.length)} · اليوم ${dn} من ${due.length}` : 'الرواتب والنوافل وسنن اليوم — اختار شو بدك تلتزم')),
     icon('chevL', 18)));
+  // الخشوع
+  { const wk = weekPct(today);
+    root.append(h('button', { type: 'button', class: 'group wp-link', style: { marginTop: '10px' }, onclick: () => ctx.open('tracks/khushu') },
+      h('span', { class: 'wp-si', style: { '--c': '#4fd1a1' } }, icon('heart', 16)),
+      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'الخشوع'),
+        h('span', { class: 'row-sub' }, wk == null ? 'قيّم خشوعك بعد كل صلاة، وشوف تطوّرك أسبوع بأسبوع' : `متوسط هالأسبوع ${wk}٪`)),
+      icon('chevL', 18))); }
 
   // تذكير القبلية
   root.append(secTitle('تذكير السنّة القبلية', { ic: 'bell' }), remindCard());
