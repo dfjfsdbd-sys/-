@@ -6,6 +6,8 @@ import { connectDrive, prepareDrive, driveCfg, driveError, applyRemote } from '.
 import { locate, hasLocation, adhanFor, logicalToday } from '../prayer.js';
 import { time12 } from '../dates.js';
 import { nameError, guessGender, cleanName } from '../names.js';
+import { lastActiveDay } from './recovery.js';
+import { shortDate } from '../dates.js';
 import { openPrivacy } from './privacy.js';
 
 export const PURPOSES = [
@@ -49,18 +51,23 @@ export function openWelcome(onDone) {
       st.signin = 'google';
       const nm = driveCfg().name;
       if (nm && !st.name) st.name = nm;
-      if (r.remote) {
-        await applyRemote(r.remote);
-        store.update((s) => { s.settings.welcomed = true; s.settings.signin = 'google'; s.settings.statsId = s.settings.statsId || uid('u'); if (!s.settings.name && st.name) s.settings.name = st.name; });
-        root.remove(); document.body.classList.remove('wl-lock');
-        toast(`أهلين من جديد${st.name ? ` يا ${st.name.split(' ')[0]}` : ''} — رجعت كل معلوماتك`, { kind: 'gold', duration: 6000 });
-        onDone?.();
-        return;
-      }
+      // لقينا نسخة على درايف: منفرجيك تاريخها وشو فيها، وإنت بتقرّر (ما منرجّع شي لحالنا)
+      if (r.remote) { st.remote = r.remote; st.step = 'remote'; st.busy = false; render(); return; }
       st.step = 1;
     } catch (e) { toast(driveError(e), { kind: 'warn' }); }
     st.busy = false;
     render();
+  }
+  async function useRemote() {
+    if (st.busy) return;
+    st.busy = true; render();
+    try {
+      await applyRemote(st.remote);
+      store.update((s) => { s.settings.welcomed = true; s.settings.signin = 'google'; s.settings.statsId = s.settings.statsId || uid('u'); if (!s.settings.name && st.name) s.settings.name = st.name; });
+      root.remove(); document.body.classList.remove('wl-lock');
+      toast(`أهلين من جديد${st.name ? ` يا ${st.name.split(' ')[0]}` : ''} — رجعت معلوماتك`, { kind: 'gold', duration: 6000 });
+      onDone?.();
+    } catch (e) { st.busy = false; toast(driveError(e), { kind: 'warn' }); render(); }
   }
   async function askLocation() {
     if (st.busy) return;
@@ -90,6 +97,20 @@ export function openWelcome(onDone) {
         h('button', { type: 'button', class: 'wl-alt', onclick: () => { st.signin = 'local'; st.step = 1; render(); } }, 'بلا حساب — على هالهاتف بس'),
         h('p', { class: 'wl-note' }, icon('shield-halved', 11), ' بتختار حسابك من اللي على هاتفك، بلا كلمة سر. ما بيوصلنا إيميلك ولا كلمة السر — جوجل بس بيحفظلك معلوماتك بدرايفك، وبترجع كلها إذا غيّرت هاتفك.'),
         privacy(),
+      ];
+    } else if (st.step === 'remote') {
+      // شو لقينا على درايف: التاريخ وشو فيها، وإذا هي من التطبيق القديم منحذّرك
+      const rm = st.remote;
+      const when = rm.modified ? new Date(rm.modified).toLocaleDateString('ar-SY', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+      const last = lastActiveDay(rm.data);
+      view = [
+        h('div', { class: 'wl-loc' }, icon('cloud', 26)),
+        h('div', { class: 'wl-h', style: { textAlign: 'center' } }, 'لقينا نسخة على درايف'),
+        h('div', { class: 'wl-hs', style: { textAlign: 'center' } }, rm.legacy ? 'هي من التطبيق القديم (النسخة الأولى) — يمكن تكون قديمة.' : 'شوف إذا هي نسختك الأخيرة قبل ما ترجّعها.'),
+        h('div', { class: 'wl-locmsg' }, [when ? `انحفظت: ${when}` : null, rm.summary, last ? `آخر نشاط فيها: ${shortDate(last)}` : null].filter(Boolean).join('\n')),
+        h('div', { class: 'wl-sp' }),
+        h('button', { type: 'button', class: 'wl-next', disabled: st.busy ? true : null, onclick: useRemote }, icon('rotate-left', 15), st.busy ? 'لحظة…' : 'رجّعها'),
+        h('button', { type: 'button', class: 'wl-alt', onclick: () => { st.remote = null; st.step = 1; render(); } }, 'لا — ابدأ بلاها'),
       ];
     } else if (st.step === 1) {
       // الاسم لازم يكون حقيقي، وشب/بنت بينختار لحاله من الاسم (وبيضل فيك تغيّره)

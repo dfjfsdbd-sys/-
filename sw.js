@@ -1,5 +1,5 @@
 /* ================================================================
-   Service Worker — منظومتي (النسخة 2)
+   Service Worker — تطبيقي (النسخة 2)
    ----------------------------------------------------------------
    - صفحة التطبيق (index.html): الشبكة أولاً، وبلا نت من الذاكرة.
    - ملفات التطبيق (css/js/الأيقونات): من الذاكرة فوراً. بتنخزّن كلها
@@ -11,7 +11,7 @@
      التطبيق بيطلعلك «في نسخة جديدة — حدّث».
    ================================================================ */
 
-const VERSION = '3.1.0';
+const VERSION = '3.4.2';
 const CACHE = `manzumati-${VERSION}`;
 const RUNTIME = 'manzumati-runtime';
 
@@ -20,12 +20,13 @@ const SHELL = [
   './icon-32.png', './icon-180.png', './icon-192.png', './icon-512.png', './maskable-192.png', './maskable-512.png',
   './css/app.css',
   './js/app.js', './js/store.js', './js/db.js', './js/ui.js', './js/icons.js', './js/dates.js', './js/prayer.js',
-  './js/shifts.js', './js/rewards.js', './js/tasks.js', './js/parse.js', './js/legacy.js', './js/worship.js',
+  './js/shifts.js', './js/rewards.js', './js/tasks.js', './js/parse.js', './js/legacy.js', './js/worship.js', './js/adhkar.js', './js/views/adhkarTools.js', './js/views/fastLog.js',
   './js/habits.js', './js/commit.js', './js/notify.js', './js/library.js', './js/youtube.js', './js/sport.js', './js/drive.js',
   './js/events.js', './js/libitems.js', './js/routine.js', './js/sleep.js',
   './js/data/adhkar.js', './js/data/quran-meta.js', './js/data/foods.js',
   './js/views/components.js', './js/views/capture.js', './js/views/today.js', './js/views/worship.js',
   './js/views/habits.js', './js/views/daysheet.js', './js/views/plan.js', './js/views/goals.js',
+  './js/academics.js', './js/views/semester.js', './js/views/course.js', './js/views/assignments.js', './js/views/studyShare.js',
   './js/views/study.js', './js/views/focus.js', './js/views/books.js', './js/views/series.js',
   './js/views/tracks.js', './js/views/progress.js', './js/views/commit.js', './js/views/rewards.js',
   './js/views/sport.js', './js/views/settings.js', './js/views/taskopen.js', './js/views/khatma.js', './js/views/muhasaba.js', './js/views/morning.js', './js/views/donesheets.js',
@@ -39,7 +40,8 @@ const SHELL = [
   './js/bag.js', './js/views/bag.js', './js/views/myroutine.js',
   './js/stats.js', './js/names.js', './js/views/welcome.js', './js/views/tips.js', './js/views/admin.js',
   './js/config.js', './js/pages.js', './js/views/privacy.js',
-  './js/calendar.js', './js/khushu.js', './js/views/khushu.js',
+  './js/calendar.js', './js/khushu.js', './js/views/khushu.js', './js/views/recovery.js',
+  './js/settlement.js', './js/qada.js', './js/views/qada.js', './js/merge.js', './js/views/merge.js',
 ];
 const FONTS_CSS = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&family=Amiri:wght@400;700&family=Amiri+Quran&display=swap';
 const FA_CSS = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css';

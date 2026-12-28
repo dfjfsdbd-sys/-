@@ -5,9 +5,10 @@ import { logicalToday } from '../prayer.js';
 import { addDays, parseISO, WEEK_SHORT, WEEK_START, shortDate, dayLabel, daysText, monthLabel, iso, daysInMonth } from '../dates.js';
 import { commitActive, commitStats, liveVerdict, dayVerdict, dayDetail, verdictPct, dailyRequirements, setImportance, startCommitment, QUOTA_POLICIES, PRAYERS_REQ, invalidateDay } from '../commit.js';
 import { activeHabits, passThreshold } from '../habits.js';
-import { allAdhkarLists, adhkarSettings } from '../worship.js';
+import { allAdhkarLists, adhkarSettings, adhkarProgress } from '../worship.js';
 import { secTitle } from './components.js';
 import { openDaySheet } from './daysheet.js';
+import { unsettledDays } from '../settlement.js';
 import { openHabitLog, openHabitEdit } from './habits.js';
 import { openAdhkar, openQuranLog } from './worship.js';
 
@@ -24,6 +25,7 @@ export function renderCommit(ctx) {
       (c?.archive || []).length ? [secTitle('تعهّدات سابقة', { ic: 'medal' }), h('div', { class: 'group rows' }, [...c.archive].reverse().map((a) => h('div', { class: 'row' }, badge('flag', 'gold', 36), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, a.reward), h('span', { class: 'row-sub' }, `${shortDate(a.startDate)} — ${shortDate(a.endedAt)}`)))))] : null);
   }
   const st = commitStats(today);
+  const pending = unsettledDays(store.state, today);
   const lv = liveVerdict(today);
   const pct = Math.round(lv.pct * 100);
   const th = Math.round(passThreshold() * 100);
@@ -47,6 +49,11 @@ export function renderCommit(ctx) {
       h('div', null, h('b', { class: 'num' }, String(st.best)), h('small', null, 'أطول سلسلة'))),
     st.weekPenalty || st.adjust ? h('p', { class: 'section-note' }, `انضاف على مدتك: ${st.broken ? `${st.broken} يوم ناقص` : ''}${st.weekPenalty ? ` — ${st.weekPenalty} من الحصص الأسبوعية` : ''}${st.adjust ? ` — ${st.adjust > 0 ? '+' : ''}${st.adjust} يدوي` : ''}`) : null,
     secTitle('شروط اليوم', { ic: 'bolt', count: `${lv.items.filter((x) => x.ok).length}/${lv.items.length}` }),
+    pending.length ? h('button', { class:'group row', type:'button', onclick: () =>
+      openSheet('أيام مكتملة بقيت عليها عقوبة', body => {
+        body.append(h('div', { class:'rows sheet-rows' }, pending.map(day =>
+          h('button', { class:'row', type:'button', onclick: () => openDaySheet(day) }, day, icon('chevL',16)))));
+      }) }, icon('rotate-left',16), 'راجع عقوبات الأيام المكتملة (' + pending.length + ')') : null,
     h('div', { class: 'group' },
       h('div', { class: `day-score${lv.v === 'done' ? ' done' : ''}` },
         h('div', { class: 'ds-top' }, h('b', { class: 'num' }, `${pct}%`), h('span', { class: `pill ${lv.v === 'done' ? 'good' : pct >= th ? 'warn' : 'bad'}` }, lv.v === 'done' ? 'يوم مكتمل' : 'لسّا'), h('small', null, `الحدّ ${th}%`)),
@@ -54,7 +61,7 @@ export function renderCommit(ctx) {
         h('p', null, lv.v === 'done' ? 'اكتمل يومك، الله يتقبّل' : missEss.length ? (missEss.length <= 2 ? `ناقص: ${missEss.map((x) => x.name).join('، ')}` : `باقي ${missEss.length} شروط أساسية`) : `لازم توصل ${th}%`)),
       h('div', { class: 'rows' }, lv.items.map((x) => h('div', { class: 'row' },
         h('span', { class: `req-ic${x.ok ? ' ok' : x.score > 0 ? ' part' : ''}`, style: { width: '34px', height: '34px' } }, x.ok ? icon('check', 16, { stroke: 2.6 }) : icon(x.icon || 'circle', 16)),
-        h('button', { type: 'button', class: 'row-tap', onclick: () => openReq(today, x) }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, x.name), h('span', { class: 'row-sub' }, x.detail || (x.score > 0 && x.score < 1 ? `${Math.round(x.score * 100)}%` : x.ok ? 'تمّ' : 'لسّا')))),
+        h('button', { type: 'button', class: 'row-tap', onclick: () => openReq(today, x) }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, x.name), x.kind==='adhkar'?adhkarDetail(x,today):h('span', { class: 'row-sub' }, x.detail || (x.score > 0 && x.score < 1 ? `${Math.round(x.score * 100)}%` : x.ok ? 'تمّ' : 'لسّا')))),
         h('button', { type: 'button', class: `imp-chip ${x.imp}`, onclick: () => { setImportance(x.id, x.imp === 'essential' ? 'secondary' : 'essential'); toast(x.imp === 'essential' ? 'صار ثانوي: بيرفع النسبة وما بيكسر اليوم لحاله' : 'صار أساسي: اليوم ما بيكمل بدونه'); } }, x.imp === 'essential' ? 'أساسي' : 'ثانوي')))),
       h('button', { type: 'button', class: 'add-req', onclick: () => openReqPicker() }, icon('plus', 16), 'أضف أو شيل شرط')),
     weekly.length ? [secTitle('حصص الأسبوع', { ic: 'calendar', count: `باقي ${daysText(cur.daysLeft)}` }),
@@ -70,6 +77,11 @@ export function commitActions() {
   return commitActive() ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'إدارة', onclick: () => openManage() }, icon('sliders', 20)) : null;
 }
 
+function adhkarDetail(x,day){
+  const pr=adhkarProgress(day,x.id.slice(7));
+  if(!pr.started)return h('span',{class:'row-sub'},'لسّا');
+  return [h('span',{class:'row-sub'},pr.detail+' · '+(pr.done?'تمّ':pr.resume)),bar(pr.fraction,{cls:'thin'})];
+}
 function openReq(day, x) {
   if (x.kind === 'habit') openHabitLog(day, x.id);
   else if (x.kind === 'adhkar') openAdhkar(x.id.slice(7), day);

@@ -1,3 +1,4 @@
+import { preparing } from './academics.js';
 // التخطيط من فوق لتحت: خطة الشهر من المكتبة ← الصندوق ← الأسبوع ← اليوم ← الفترة
 // مهمة بلا تاريخ وبلا أسبوع = بالصندوق. بلا تاريخ وإلها week = بمهام الأسبوع. وإلها تاريخ = بيومها.
 import { store, uid } from './store.js';
@@ -107,7 +108,7 @@ export function removePlanEntry(mk, id, { onlyBox = false } = {}) {
 export function deadlineOf(t, today = logicalToday()) {
   let dl = t.due && t.due >= today ? t.due : null;
   if (t.link?.kind === 'lecture') {
-    const ex = (store.state.exams || []).filter((e) => e.date >= today && e.lectureIds?.includes(t.link.unitId)).map((e) => e.date).sort()[0];
+    const ex = (store.state.exams || []).filter((e) => preparing(store.state,e) && e.lectureIds?.includes(t.link.unitId)).map((e) => e.date).sort()[0];
     if (ex && (!dl || ex < dl)) dl = ex;
   }
   return dl;

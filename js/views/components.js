@@ -91,10 +91,10 @@ export function statTile({ ic, tint, label, value, sub, onClick }) {
 export const tasksState = () => store.state.tasks;
 
 // بطاقة عنصر بصورته (مادة، سلسلة، كتاب): غلاف فوق، الاسم، سطر صغير، وشريط
-export function itemCard({ tint, ic, image, title, sub, pct, tag, tagCls = 'warn', onClick }) {
+export function itemCard({ tint, ic, image, studyCover=false, title, sub, pct, tag, tagCls = 'warn', onClick }) {
   const c = tintHex(tint);
   return h('button', { type: 'button', class: 'icard', style: { '--c': c }, onclick: onClick },
-    h('span', { class: `ic-cov${image ? ' img' : ''}` },
+    h('span', { class: `ic-cov${image ? ' img' : ''}${studyCover?' acad-ic':''}` },
       image ? h('img', { src: image, alt: '', loading: 'lazy' }) : icon(ic, 30),
       tag ? h('span', { class: `ic-tag ${tagCls}` }, tag) : null),
     h('span', { class: 'ic-bd' },

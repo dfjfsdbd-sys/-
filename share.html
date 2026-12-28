@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0b0f">
-<title>المذاكرات</title>
+<title>جدول المواعيد</title>
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -68,7 +68,7 @@ a{color:inherit;text-decoration:none}
 </style>
 </head>
 <body>
-<div class="wrap" id="app"><div class="err">عم نفتح المذاكرات…</div></div>
+<div class="wrap" id="app"><div class="err">عم نفتح الجدول…</div></div>
 <script>
 (function () {
   var MONTHS = ['كانون الثاني','شباط','آذار','نيسان','أيار','حزيران','تموز','آب','أيلول','تشرين الأول','تشرين الثاني','كانون الأول'];
@@ -166,7 +166,7 @@ a{color:inherit;text-decoration:none}
     var dates;
     if (e.h) { var st = d + 'T' + e.h.replace(':', '') + '00'; var end = new Date(parse(e.d).getTime()); var hm = e.h.split(':'); end.setHours(+hm[0], +hm[1] + (e.m || 60)); dates = st + '/' + iso(end).replace(/-/g, '') + 'T' + String(end.getHours()).padStart(2, '0') + String(end.getMinutes()).padStart(2, '0') + '00'; }
     else { var n = new Date(parse(e.d).getTime() + 86400000); dates = d + '/' + iso(n).replace(/-/g, ''); }
-    var p = new URLSearchParams({ action: 'TEMPLATE', text: e.k + ': ' + e.s, dates: dates, details: (e.l.length ? count(e.l.length, ['محاضرة وحدة', 'محاضرتين', 'محاضرات', 'محاضرة']) + '\n' + e.l.map(function (l) { return '- ' + l[0]; }).join('\n') : '') + (e.no ? '\n\n' + e.no : ''), location: e.p || '' });
+    var p = new URLSearchParams({ action: 'TEMPLATE', text: e.k + ': ' + e.s, dates: dates, details: Array.isArray(e.info)?e.info.join('\n'):(e.l.length ? count(e.l.length, ['محاضرة وحدة', 'محاضرتين', 'محاضرات', 'محاضرة']) + '\n' + e.l.map(function (l) { return '- ' + l[0]; }).join('\n') : '') + (e.no ? '\n\n' + e.no : ''), location: e.p || '' });
     return 'https://calendar.google.com/calendar/render?' + p.toString();
   }
   function render(data) {
@@ -174,13 +174,15 @@ a{color:inherit;text-decoration:none}
     document.title = data.t || 'المذاكرات';
     var list = (data.x || []).slice().sort(function (a, b) { return a.d < b.d ? -1 : 1; });
     var up = list.filter(function (e) { return e.d >= today; });
-    var html = '<div class="hd"><span class="logo"><i class="fa-solid fa-calendar-check"></i></span><div><b>' + esc(data.t || 'المذاكرات') + '</b><small>' + count(list.length, ['مذاكرة وحدة', 'مذاكرتين', 'مذاكرات', 'مذاكرة']) + (data.u ? ' · محدّثة ' + DAYS[parse(data.u).getDay()] + ' ' + parse(data.u).getDate() + ' ' + MONTHS[parse(data.u).getMonth()] : '') + '</small></div></div>';
+    var html = '<div class="hd"><span class="logo"><i class="fa-solid fa-calendar-check"></i></span><div><b>' + esc(data.t || 'المذاكرات') + '</b><small>' + (data.count ? esc(String(data.count)) : list.length===1&&list[0].k==='تكليف'?'تكليف':count(list.length, ['مذاكرة وحدة', 'مذاكرتين', 'مذاكرات', 'مذاكرة'])) + (data.u ? ' · محدّثة ' + DAYS[parse(data.u).getDay()] + ' ' + parse(data.u).getDate() + ' ' + MONTHS[parse(data.u).getMonth()] : '') + '</small></div></div>';
     if (up.length) { var n0 = Math.round((parse(up[0].d) - parse(today)) / 86400000); html += '<div class="next"><span>أقربها</span><b>' + esc(up[0].s) + '</b><em>' + inDays(n0) + '</em></div>'; }
     list.forEach(function (e, i) {
       e.l = e.l || [];
       var dt = parse(e.d), n = Math.round((dt - parse(today)) / 86400000), c = /^#[0-9a-f]{6}$/i.test(e.c) ? e.c : '#4a9ee0';
       var q = Q[e.q], subIc = ICONS[e.ic] || 'graduation-cap', img = pic(e.i, 'i:' + subIc);
       var chips = [];
+      if(e.o)chips.push('<span>العلامة من '+esc(String(e.o))+'</span>');
+      var detail=Array.isArray(e.info)?'<div class="memo2" style="overflow-wrap:anywhere">'+e.info.map(function(line){return '<p>'+esc(String(line))+'</p>';}).join('')+'</div>':'';
       if (q) chips.push('<span><i class="fa-solid fa-' + q[1] + '"></i> ' + q[0] + (e.n ? ' · ' + count(e.n, ['سؤال واحد', 'سؤالين', 'أسئلة', 'سؤال']) : '') + '</span>');
       if (e.m) chips.push('<span><i class="fa-regular fa-clock"></i> ' + e.m + ' د</span>');
       if (e.l.length) chips.push('<span><i class="fa-solid fa-layer-group"></i> ' + count(e.l.length, ['محاضرة وحدة', 'محاضرتين', 'محاضرات', 'محاضرة']) + '</span>');
@@ -201,7 +203,7 @@ a{color:inherit;text-decoration:none}
         '<button class="top" type="button"><span class="dd"><b>' + dt.getDate() + '</b><small>' + MONTHS[dt.getMonth()] + '</small><span>' + DAYS[dt.getDay()] + '</span></span>' +
         '<span class="mid"><span class="tt"><span class="pt">' + esc(e.k) + '</span><b>' + esc(e.s) + '</b></span><small>' + [t12(e.h), esc(e.p), '<span class="left">' + inDays(n) + '</span>'].filter(Boolean).join(' — ') + '</small>' + (chips.length ? '<span class="qs">' + chips.join('') + '</span>' : '') + '</span>' +
         '<span class="av">' + (img || '<i class="fa-solid fa-' + subIc + '"></i>') + '</span></button>' +
-        '<div class="bd">' + (lecs || '<div class="none">ما انحددت المحاضرات بعد.</div>') + (e.no ? '<div class="memo2"><div class="t"><i class="fa-solid fa-note-sticky"></i> ملاحظات</div><p>' + esc(e.no) + '</p></div>' : '') +
+        '<div class="bd">' + detail + (lecs || (detail?'': '<div class="none">ما انحددت المحاضرات بعد.</div>')) + (e.no ? '<div class="memo2"><div class="t"><i class="fa-solid fa-note-sticky"></i> ملاحظات</div><p>' + esc(e.no) + '</p></div>' : '') +
         (n >= 0 ? '<a class="cal" href="' + esc(gcal(e)) + '" target="_blank" rel="noopener"><i class="fa-regular fa-calendar-plus"></i> ضيفها لتقويمي</a>' : '') + '</div></div>';
     });
     html += '<div class="ft"><i class="lf fa-solid fa-seedling"></i><span>انعملت بـ<b>«تطبيقي»</b></span></div>';

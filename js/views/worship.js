@@ -1,16 +1,20 @@
+import { adhkarProgress, finishAdhkarSession, resetAdhkar } from '../adhkar.js';
+import { weekBlock, settings as listSettings } from './adhkarTools.js';
 // العبادات: الصلوات، شاشة الأذكار بالعدّاد، ورد القرآن والمصحف، والحفظ
 import { h, icon, badge, ring, bar, fill, openSheet, toast, haptic, chips, toggleRow, openPicker, confirmSheet, segmented } from '../ui.js';
 import { store, uid } from '../store.js';
 import { kvGet, kvSet } from '../db.js';
 import { logicalToday, adhanFor, nextPrayer, PRAYERS, PRAYER_NAMES, PERIOD_SKY } from '../prayer.js';
-import { prayerOn, setPrayer, PRAYER_STATUS, prayersDone, prayerSunnah, toggleSunnah, adhkarList, allAdhkarLists, adhkarDone, setAdhkarDone, adhkarSettings, loadAdhkarSession, saveAdhkarSession, quranStats, quranPage, readQuranTo, addQuranPages, undoQuranDay, pagesReadOn, quranStreak, hifzDue } from '../worship.js';
+import { prayerOn, setPrayer, PRAYER_STATUS, prayersDone, prayerSunnah, toggleSunnah, adhkarList, allAdhkarLists, adhkarDone, adhkarSettings, loadAdhkarSession, saveAdhkarSession, quranStats, quranPage, readQuranTo, addQuranPages, undoQuranDay, pagesReadOn, quranStreak, hifzDue } from '../worship.js';
 import { SURAHS, TOTAL_PAGES, juzOfPage, surahOfPage, juzStart, pageLabel } from '../data/quran-meta.js';
 import { addDays, dayLabel, shortDate, time12, daysText, pagesText, WEEK_SHORT, parseISO, countText, inDaysText, daysBetween } from '../dates.js';
 import { secTitle } from './components.js';
 import { award, POINTS } from '../rewards.js';
 import { invalidateDay } from '../commit.js';
 import { hifzToday, hifzStats } from '../hifz.js';
-import { sunnahOn, toggleSunnahSlot, rakaatOn, fastInfo, upcomingFasts, qada, qadaAdd, qadaPrayersTotal } from '../fasting.js';
+import { sunnahOn, toggleSunnahSlot, rakaatOn, fastInfo, upcomingFasts, qada, qadaPrayersTotal } from '../fasting.js';
+import { openPayment } from './qada.js';
+import { received } from '../qada.js';
 import { openCounter } from './duas.js';
 import { khatmaPlanCard } from './khatma.js';
 import { askCard, prayersText, slotsFor } from './prayers.js';
@@ -119,14 +123,14 @@ export function renderAdhkarPage(ctx) {
       h('button', { type: 'button', class: 'link-btn', onclick: () => ctx.open('tracks/duas') }, icon('hands-praying', 14), 'الأدعية')) }),
     h('div', { class: 'group rows' }, allAdhkarLists().map((l) => {
       const st = adhkarSettings(l.id);
-      const d = adhkarDone(today, l.id);
+      const d = adhkarDone(today, l.id), pr=adhkarProgress(today,l.id);
       return h('div', { class: 'row' },
         h('button', { type: 'button', class: 'row-tap', onclick: () => openAdhkar(l.id, today) },
           badge(d ? 'check' : (l.icon || 'beads'), d ? 'mint' : (l.tint || 'dawn'), 40, d ? null : l.image),
           h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, l.name),
-            h('span', { class: 'row-sub' }, d ? 'تمّت اليوم' : `${l.items.length} ذكر${st.core ? ' — من التعهّد' : st.enabled ? ' — بصفحة اليوم' : ''}`))),
+            h('span', { class: 'row-sub' }, d ? 'تمّت اليوم' : pr.started ? pr.detail+' · '+pr.resume : `${l.items.length} ذكر${st.core ? ' — من التعهّد' : st.enabled ? ' — بصفحة اليوم' : ''}`),pr.started&&!d?bar(pr.fraction,{cls:'thin'}):null)),
         h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'إعدادات', onclick: () => openAdhkarSettings(l) }, icon('sliders', 18)));
-    })));
+    })),weekBlock(today,openAdhkar));
 }
 
 export function prayerWeek(today) {
@@ -174,6 +178,7 @@ export function openPrayerSheet(day, key) {
       const st = prayerOn(day, key);
       const slots = slotsFor(key);
       const qn = qada().prayers?.[key] || 0;
+      const payment = received(store.state, key, day);
       const before = slots.filter((sl) => sl.k.endsWith('_b'));
       const after = slots.filter((sl) => sl.k.endsWith('_a'));
       const streak = mosqueStreak(key, day);
@@ -207,11 +212,13 @@ export function openPrayerSheet(day, key) {
                 h('span', { class: 'ps2-pts num', dir: 'ltr' }, st === 'jamaah' ? icon('check', 14) : `+${PRAYER_STATUS.jamaah.pts}`)),
               h('div', { class: 'ps2-3' }, fardBtn('ontime', 'check', 'بوقتها'), fardBtn('late', 'clock', 'متأخرة'), fardBtn('missed', 'close', 'فاتتني')),
               st && st !== 'missed' && khushuOn() ? khRow(key, true, afterKh) : null)),
-          qn ? h('div', { class: 'ps2-step' },
+          payment ? h('button', { type: 'button', class: 'btn secondary block', onclick: () => openPayment(key, payment) },
+            'قُضيت · ' + new Date(payment.at).toLocaleDateString('ar-SY') + ' · تعديل') : null,
+          qn || st === 'missed' ? h('div', { class: 'ps2-step' },
             h('div', { class: 'wp-qr' },
               h('span', { class: 'wp-qri' }, icon('rotate-left', 13)),
-              h('span', { class: 'ps2-in' }, h('b', null, `قضاء ${PRAYER_NAMES[key]}`), h('small', null, `عليك ${prayersText(qn)} — صلّيها بعد الفرض`)),
-              h('button', { type: 'button', class: 'wp-qrb', onclick: () => { qadaAdd(key, -1, day); haptic('success'); toast('تقبّل الله — قضيت وحدة'); } }, 'قضيت وحدة'))) : null,
+              h('span', { class: 'ps2-in' }, h('b', null, `قضاء ${PRAYER_NAMES[key]}`), h('small', null, qn ? `عليك ${prayersText(qn)} — صلّيها بعد الفرض` : 'سجّل قضاء الصلاة الفائتة')),
+              h('button', { type: 'button', class: 'wp-qrb', onclick: () => openPayment(key) }, 'قضيت وحدة'))) : null,
           after.map((sl) => slotCard(sl, false))),
         slots.length || rk ? h('div', { class: 'ps2-prog' }, h('span', null, 'الرواتب اليوم'), h('span', { class: 'ps2-bar' }, h('i', { style: { width: `${Math.min(100, (rk / 12) * 100)}%` } })), h('b', { class: 'num' }, `${rk} من 12`)) : null,
         rk < 12 ? h('div', { class: 'ps2-hd' }, icon('quote-right', 12), h('span', null, '«من صلّى اثنتي عشرة ركعة في يوم وليلة بُني له بهنّ بيت في الجنة» — رواه مسلم')) : h('div', { class: 'ps2-hd ok' }, icon('house', 12), h('span', null, 'كمّلت الرواتب الـ12 اليوم — بُني لك بيت في الجنة بإذن الله')),
@@ -246,33 +253,48 @@ function srcView(src) {
   const marked = parts.length > 1 ? parts.map((p, j) => (j % 2 ? h('mark', null, p) : p)) : [h('mark', null, virtue)];
   return h('p', { class: 'az-src az-fadl' }, icon('gem', 11), ' ', ...marked, h('span', { class: 'az-ref' }, ` — ${src.slice(i + 3)}`));
 }
-export function openAdhkar(id, day = logicalToday()) {
-  const list = adhkarList(id);
-  if (!list) return;
-  const counts = loadAdhkarSession(day, id);
-  let idx = list.items.findIndex((x) => (counts[x.id] || 0) < x.count);
-  if (idx < 0) idx = 0;
-  openSheet(null, (body, close) => {
+export function openAdhkar(id, day = logicalToday(), startIndex) {
+  const list = adhkarList(id,day);
+  if(day>logicalToday())return toast('ابدأ الأذكار في يومها');
+  if(!list?.items.length)return toast('القائمة فارغة');
+  let counts=loadAdhkarSession(day,id);
+  const first=()=>Math.max(0,list.items.findIndex(x=>(counts[x.id]||0)<x.count));
+  let idx=startIndex>=0?startIndex:first(),timer=null,closed=false,unsub,localTap=false;
+  openSheet(null, (body, close, {panel}) => {
+    function reload(i){
+      clearTimeout(timer);timer=null;
+      counts=loadAdhkarSession(day,id);
+      idx=i>=0?i:first();render();
+    }
+    async function reset(){
+      if(!await confirmSheet('تبدأ من الأول؟','منصفّر '+list.name+' ليوم '+shortDate(day)+' بس. باقي القوائم والأيام بتضلّ متل ما هي.','من الأول'))return;
+      try{
+        const undo=await resetAdhkar(day,id);
+        reload(0);
+        toast('بدأت من الأول',{action:'تراجع',onAction:async()=>{
+          try{await undo();if(!closed)reload()}catch{toast('تغيّر السجل، ما قدرنا نتراجع.')}
+        }});
+      }catch{toast('تعذّر الحفظ، بقيت الأذكار محفوظة.')}
+    }
     function finished() { return list.items.every((x) => (counts[x.id] || 0) >= x.count); }
     function render() {
       const item = list.items[idx];
       const c = counts[item.id] || 0;
-      const totalReps = list.items.reduce((a, x) => a + x.count, 0);
-      const doneReps = list.items.reduce((a, x) => a + Math.min(x.count, counts[x.id] || 0), 0);
+      const completeCount=list.items.filter(x=>(counts[x.id]||0)>=x.count).length;
       const allDone = finished();
       fill(body, [
         h('div', { class: 'az-head' },
           h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 22)),
-          h('div', null, h('b', null, list.name), h('small', null, `${idx + 1} من ${list.items.length}`)),
-          h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'تعديل', onclick: () => { close(); setTimeout(() => openAdhkarSettings(list), 250); } }, icon('sliders', 20))),
-        bar(doneReps / totalReps, { cls: allDone ? 'good' : '' }),
+          h('div', null, h('b', null, list.name+(day===logicalToday()?'':' · '+shortDate(day))), h('small', null, completeCount+' من '+list.items.length)),
+          h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'تعديل', onclick: () => { clearTimeout(timer);timer=null;listSettings(list,day,reload); } }, icon('sliders', 20))),
+        bar(completeCount / list.items.length, { cls: allDone ? 'good' : '' }),
         allDone ? doneView() : h('div', { class: 'az-card', role: 'button', tabindex: '0', onclick: () => tap(), onkeydown: (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); tap(); } } },
           item.title ? h('div', { class: 'az-title' }, item.title) : null,
           item.pre ? h('p', { class: 'az-pre' }, item.pre) : null,
           h('p', { class: item.quran ? 'az-text quran' : 'az-text' }, ...String(item.text).split('\n').flatMap((ln, i) => (i ? [h('br'), ...markAllah(ln, item.quran)] : markAllah(ln, item.quran)))),
           item.src ? srcView(item.src) : null),
         allDone ? null : h('div', { class: 'az-foot' },
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'السابق', disabled: idx === 0 ? true : null, onclick: () => { if (idx > 0) { idx -= 1; render(); } } }, icon('chevR', 22)),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'السابق', disabled: idx === 0 ? true : null, onclick: () => { if (idx > 0) { clearTimeout(timer);timer=null;idx -= 1; render(); } } }, icon('chevR', 22)),
           h('button', { type: 'button', class: `az-count${c >= item.count ? ' full' : ''}`, onclick: () => tap() },
             ring(c / item.count, 96, { stroke: 6, color: c >= item.count ? 'var(--good)' : 'var(--accent)' }),
             h('span', null, h('b', { class: 'num' }, String(Math.max(0, item.count - c))), h('small', null, item.count > 1 ? 'باقي' : 'مرة'))),
@@ -286,68 +308,38 @@ export function openAdhkar(id, day = logicalToday()) {
         h('h3', null, 'تقبّل الله'),
         h('p', null, `أنهيت ${list.name}`),
         h('button', { type: 'button', class: 'btn block', onclick: () => close() }, 'تمّ'),
-        h('button', { type: 'button', class: 'btn secondary block', onclick: () => { for (const k of Object.keys(counts)) delete counts[k]; idx = 0; saveAdhkarSession(day, id, counts); render(); } }, 'من الأول'));
+        h('button', { type: 'button', class: 'btn secondary block', onclick: reset }, 'من الأول'));
     }
-    function tap() {
-      const item = list.items[idx];
-      counts[item.id] = (counts[item.id] || 0) + 1;
-      saveAdhkarSession(day, id, counts);
-      if (counts[item.id] >= item.count) {
-        haptic('select');
-        if (finished()) { complete(); return; }
-        setTimeout(() => next(), 260);
-      } else haptic('tap');
-      render();
+    function tap(){
+      if(timer||closed||!panel.isConnected)return;
+      const item=list.items[idx],before=counts[item.id]||0;
+      if(before>=item.count)return next();
+      const updated={...counts,[item.id]:before+1};
+      localTap=true;
+      try {
+        if(!saveAdhkarSession(day,id,updated,item.id)){toast('تعذّر حفظ العدّة، جرّب مرة تانية.');return}
+      } finally {localTap=false}
+      counts=updated;render();
+      if(finished()){haptic('success');return}
+      if(counts[item.id]>=item.count){haptic('select');timer=setTimeout(next,260)}
+      else haptic('tap');
     }
-    function next() {
-      const n = list.items.findIndex((x, i) => i > idx && (counts[x.id] || 0) < x.count);
-      if (n >= 0) idx = n; else if (idx < list.items.length - 1) idx += 1;
-      render();
-    }
-    function complete() {
-      if (!adhkarDone(day, id)) { setAdhkarDone(day, id, true); if (day < logicalToday()) invalidateDay(day); }
-      haptic('success');
-      render();
+    function next(){
+      clearTimeout(timer);timer=null;
+      if(closed)return;
+      const n=list.items.findIndex((x,i)=>i>idx&&(counts[x.id]||0)<x.count);
+      idx=n>=0?n:first();render();
     }
     render();
-  }, { full: true, cls: 'az-sheet' });
+    unsub=store.subscribe(()=>{
+      if(localTap)return;
+      const fresh=loadAdhkarSession(day,id);
+      if(JSON.stringify(fresh)!==JSON.stringify(counts))reload();
+    });
+  },{full:true,cls:'az-sheet',nested:true,onClose:()=>{closed=true;unsub?.();clearTimeout(timer);finishAdhkarSession()}});
 }
-
-function openAdhkarSettings(l) {
-  openSheet(l.name, (body) => {
-    function render() {
-      const st = adhkarSettings(l.id);
-      const set = (patch) => { store.update((s) => { s.adhkar.lists = s.adhkar.lists || {}; s.adhkar.lists[l.id] = { ...(s.adhkar.lists[l.id] || {}), ...patch }; }); render(); };
-      fill(body, [
-        h('div', { class: 'rows sheet-rows' },
-          toggleRow({ title: 'بصفحة اليوم', sub: 'بطاقة صغيرة بتذكّرك بوقتها', checked: st.enabled, onChange: (v) => set({ enabled: v }) }),
-          toggleRow({ title: 'من شروط التعهّد', sub: 'اليوم ما بيكمل إلا فيها (إذا أساسية)', checked: st.core, onChange: (v) => set({ core: v, enabled: v || st.enabled }) })),
-        st.core ? h('div', { class: 'seg' }, ['essential', 'secondary'].map((v) => h('button', { type: 'button', 'aria-pressed': String((st.level || 'essential') === v), onclick: () => set({ level: v }) }, v === 'essential' ? 'أساسية' : 'ثانوية'))) : null,
-        h('div', { class: 'sheet-section' }, 'الأذكار وعدد مرات كل واحد'),
-        h('div', { class: 'rows sheet-rows' }, (adhkarList(l.id)?.items || []).map((x) => h('div', { class: 'row' },
-          h('span', { class: 'row-main' }, h('span', { class: 'row-title az-mini' }, x.title || x.text.slice(0, 60))),
-          h('span', { class: 'pill' }, `×${x.count}`)))),
-      ]);
-    }
-    render();
-  });
-}
-
-function openTasbeeh() {
-  let target = 33;
-  openSheet('المسبحة', (body) => {
-    function render() {
-      const n = store.state.adhkar.tasbeeh || 0;
-      fill(body, [
-        h('div', { class: 'chips', style: { justifyContent: 'center', marginBottom: '12px' } }, [33, 100, 1000].map((t) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(target === t), onclick: () => { target = t; render(); } }, `${t}`))),
-        h('button', { type: 'button', class: 'tasbeeh', onclick: () => { store.update((s) => { s.adhkar.tasbeeh = (s.adhkar.tasbeeh || 0) + 1; }, { silent: true }); haptic((n + 1) % target === 0 ? 'success' : 'tap'); render(); } },
-          ring((n % target) / target, 200, { stroke: 8, color: 'var(--accent)' }),
-          h('span', null, h('b', { class: 'num' }, String(n)), h('small', null, `الدورة ${Math.floor(n / target) + 1}`))),
-        h('button', { type: 'button', class: 'btn secondary block', onclick: () => { store.update((s) => { s.adhkar.tasbeeh = 0; }); render(); } }, 'صفّر'),
-      ]);
-    }
-    render();
-  });
+export function openAdhkarSettings(list,day=logicalToday()){
+  listSettings(adhkarList(list.id,day),day,i=>openAdhkar(list.id,day,i));
 }
 
 /* ---------- القرآن ---------- */

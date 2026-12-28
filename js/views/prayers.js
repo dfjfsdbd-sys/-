@@ -14,6 +14,7 @@ import { secTitle } from './components.js';
 import { weekPct } from '../khushu.js';
 import { openPrayerSheet, prayerWeek } from './worship.js';
 import { openDaySheet } from './daysheet.js';
+import { openPayment, paymentHistory } from './qada.js';
 
 export const prayersText = (n) => countText(n, ['صلاة', 'صلاتين', 'صلوات', 'صلاة']);
 export const sunanText = (n) => countText(n, ['سنّة', 'سنّتين', 'سنن', 'سنّة']);
@@ -62,6 +63,7 @@ export function renderPrayers(ctx) {
   // القضاء
   root.append(secTitle('القضاء', { ic: 'rotate-left' }), qadaCard(today),
     h('div', { class: 'group rows', style: { marginTop: '10px' } },
+      paymentHistory(),
       toggleRow({ title: '«فاتتني» بتنضاف للقضاء لحالها', sub: 'وإذا عدّلتها بعدين بتنشال', checked: qadaAutoOn(), onChange: (v) => store.update((s) => { s.settings.qadaAuto = v; }) }),
       toggleRow({ title: 'ذكّرني أقضي مع الفرض', sub: 'بعد الأذان: «عليك قضاء ظهر»', checked: store.state.settings.qadaRemind !== false, onChange: (v) => store.update((s) => { s.settings.qadaRemind = v; }) }),
       toggleRow({ title: 'اقترح القضاء بوقت الفراغ', sub: 'بصفحة المهام، بالفترة الفاضية', checked: store.state.settings.qadaSuggest !== false, onChange: (v) => store.update((s) => { s.settings.qadaSuggest = v; }) }),
@@ -115,7 +117,7 @@ function qadaCard(today) {
         h('small', null, lastAuto ? `آخر وحدة انضافت لحالها: ${PRAYER_NAMES[lastAuto.kind]} ${dayLabel(lastAuto.d, today)}` : qadaAutoOn() ? 'الصلاة اللي بتعلّمها «فاتتني» بتنضاف هون لحالها' : 'زيد العدد من «عندك قضاء قديم؟»'))),
     total ? h('div', { class: 'wp-q5' }, QADA_PRAYERS.map((k) => {
       const n = q.prayers[k] || 0;
-      return h('button', { type: 'button', class: n ? 'has' : '', disabled: n ? null : true, 'aria-label': `قضيت ${PRAYER_NAMES[k]}`, onclick: () => { qadaAdd(k, -1, today); haptic('success'); toast(`تقبّل الله — قضيت ${PRAYER_NAMES[k]}`); } },
+      return h('button', { type: 'button', class: n ? 'has' : '', disabled: n ? null : true, 'aria-label': `قضيت ${PRAYER_NAMES[k]}`, onclick: () => openPayment(k) },
         h('b', { class: 'num' }, String(n)), PRAYER_NAMES[k], n ? h('em', null, 'قضيت') : null);
     })) : null,
     total ? h('div', { class: 'wp-tip' }, icon('lightbulb', 12),
@@ -136,7 +138,7 @@ export function openQadaSheet(today = logicalToday(), edit = false) {
           return h('div', { class: 'fs-q' },
             h('span', { class: 'fs-qic' }, icon('mosque', 13)),
             h('span', { class: 'fs-qn' }, PRAYER_NAMES[k]),
-            h('button', { type: 'button', class: 'fs-pm minus', 'aria-label': 'قضيت وحدة', disabled: n ? null : true, onclick: () => { qadaAdd(k, -1, today); haptic('success'); toast('تقبّل الله'); } }, icon('minus', 11)),
+            h('button', { type: 'button', class: 'fs-pm minus', 'aria-label': 'قضيت ' + PRAYER_NAMES[k], disabled: n ? null : true, onclick: () => openPayment(k) }, icon('minus', 11)),
             h('b', { class: 'num' }, String(n)),
             h('button', { type: 'button', class: 'fs-pm', 'aria-label': 'زيد', onclick: () => qadaAdd(k, 1, today) }, icon('plus', 11)));
         })),

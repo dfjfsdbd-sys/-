@@ -2,6 +2,7 @@
 import { store, dailySnapshot } from './store.js';
 import { h, icon, toast, haptic, sheetOpen } from './ui.js';
 import { logicalToday, locate, hasLocation, currentPeriod, PERIOD_SKY } from './prayer.js';
+import { importLastSession } from './adhkar.js';
 import { closeDays } from './commit.js';
 import { readLegacyLocal, fromLegacy } from './legacy.js';
 import { openCapture } from './views/capture.js';
@@ -27,6 +28,7 @@ import { tipFor } from './views/tips.js';
 import { pingStats, tickUse, checkAdmin, isAdminNow } from './stats.js';
 import { renderAdmin } from './views/admin.js';
 import { renderKhushu } from './views/khushu.js';
+import { storageErrorScreen, recoveryScreen } from './views/recovery.js';
 import { startReminders } from './notify.js';
 import { markChanged, armDrive, driveCfg, onDriveChange } from './drive.js';
 import { maybeMorningPrompt } from './views/morning.js';
@@ -128,6 +130,7 @@ function back() {
 export const nav = { go, open, back, refresh: () => render() };
 
 window.addEventListener('hashchange', () => {
+  if (store.locked) return;
   const m = parsePath();
   let dir = 'tab-in';
   if (routeStack.length > 1 && routeStack[routeStack.length - 2] === m.path) { routeStack.pop(); dir = 'back'; }
@@ -231,12 +234,19 @@ function registerSW() {
 }
 
 async function boot() {
-  const fresh = await store.init();
-  // أول فتح للنسخة الجديدة: ننقل بيانات النسخة الأولى من ذاكرة المتصفح تلقائياً
-  if (fresh || !store.state.settings.migratedFromV1) {
+  // إذا اختفت علامة الجهاز، سجل المزامنة كمان دليل على وجود بيانات سابقة.
+  const drive = driveCfg();
+  const priorSync = !drive.fromV1 && Boolean(drive.lastSync || drive.lastLocalChange || drive.lastWeight);
+  const fresh = await store.init({ priorSync });
+  // ما قدرنا نقرا بياناتك (مشكلة بذاكرة المتصفح للحظة): ما منكمّل وما منكتب شي — بياناتك بتضل متل ما هي
+  if (fresh === 'error') { storageErrorScreen(); return; }
+  // هالجهاز كان فيه بيانات، وهلّق القراءة رجعت فاضية: هاد مش جهاز جديد — ما منحط شي فوق، ومنعرض الاسترجاع
+  if (fresh === 'recovery') { recoveryScreen(); return; }
+  // أول فتح للنسخة الجديدة بس (عمره ما كان فيه بيانات): ننقل بيانات النسخة الأولى من ذاكرة المتصفح
+  if (fresh === true && !store.state.settings.migratedFromV1) {
     const legacy = readLegacyLocal();
-    if (legacy && !store.state.tasks.length && !store.state.habits.length) {
-      store.replaceAll(fromLegacy(legacy));
+    if (legacy) {
+      if (!await store.replaceAll(fromLegacy(legacy), { initial: true })) { storageErrorScreen(); return; }
       setTimeout(() => toast('نقلنا بياناتك من النسخة القديمة. كل شي محفوظ.', { duration: 6000 }), 900);
     }
   }
@@ -258,16 +268,25 @@ async function boot() {
   store.subscribe(() => { render(); markChanged(); badgeCheck(); });
   badgeCheck();
   window.addEventListener('store-error', () => toast('ما انحفظت البيانات. ممكن ذاكرة الجهاز ممتلئة.', { kind: 'warn' }));
+  window.addEventListener('store-conflict', storageErrorScreen, { once: true });
   buildTabs();
   current = parsePath();
   routeStack = ROUTES[current.key].parent ? [ROUTES[current.key].parent, current.path] : [current.path];
+  if (fresh === false) {
+    try { await importLastSession(); }
+    catch { toast('تعذّر نقل جلسة الأذكار، بقيت النسخة السابقة محفوظة.', {kind:'warn'}); }
+    if (store.locked) return;
+  }
   dayTick();
   render({ dir: 'tab-in', scroll: 0 });
+  if (store.state.mergeReview) toast('الرفع متوقّف حتى تراجع الدمج في النسخ الاحتياطي.', {
+    duration: 7000, action: 'مراجعة', onAction: () => go('settings/all'),
+  });
   // اختصار «مهمة جديدة» من أيقونة التطبيق
   if (/[?&]add=1/.test(location.hash)) { history.replaceState(null, '', '#/today'); setTimeout(() => openCapture(), 350); }
   // مشاركة من تطبيق تاني (يوتيوب): الرابط بيوصل بالعنوان
   handleShareTarget();
-  setInterval(() => { dayTick(); paintSky(); tickUse(); }, 60000);
+  setInterval(() => { dayTick(); paintSky(); tickUse(); if(['today','tracks/study','tracks/subject/:id','tracks'].includes(current.key)&&!sheetOpen()&&store.state.exams.some(e=>e.time&&e.date===logicalToday()))render(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { dayTick(); render(); armDrive(); if (current.key === 'today') setTimeout(maybeMorningPrompt, 600); } });
   if (current.key === 'today') setTimeout(maybeMorningPrompt, 1200);
   armDrive();

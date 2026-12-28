@@ -1,3 +1,8 @@
+import { workAlerts,preparing } from '../academics.js';
+import { openWork } from './assignments.js';
+import { studyWindow } from '../suggest.js';
+import { openSheet } from '../ui.js';
+import { openFast, fastingLabel } from './fastLog.js';
 // صفحة المهام: فوق «مدار اليوم» (إنت هلّق، الصلاة الجاية، الصلوات الخمس، مقياس البركة)،
 // وبعدها كل مهام اليوم بمحطاتها مرتّبة بالوقت — ومهام التعهّد جوّاتها بعلامة.
 // تحت: ملخّص التعهّد، المنجز، صندوق التراكم، وبكرة.
@@ -7,14 +12,14 @@ import { logicalToday, periodsFor, adhanFor, currentPeriod, nextPrayer, nowMinOf
 import { tasksOn, overdue, inbox, deadlines, isDoneOn, setDone, moveTask, periodOf, TAGS, RECUR_LABEL, addTask, updateTask } from '../tasks.js';
 import { WEEKDAYS, MONTHS, hijriDate, dayLabel, addDays, daysBetween, time12, fromMin, toMin, shortDate, parseISO, WEEK_START, weekStartOf, daysText, inDaysText, minutesText, tasksText } from '../dates.js';
 import { shiftSummary } from '../shifts.js';
-import { prayerOn, setPrayer, PRAYER_STATUS, adhkarDone, setAdhkarDone, adhkarSettings, allAdhkarLists, wirdToday, readQuranTo, unreadQuran } from '../worship.js';
+import { prayerOn, setPrayer, PRAYER_STATUS, adhkarDone, adhkarProgress, adhkarSettings, allAdhkarLists, wirdToday, readQuranTo, unreadQuran } from '../worship.js';
 import { activeHabits, habitDueOn, habitScore, habitOk, scoreLabel } from '../habits.js';
 import { commitActive, liveVerdict, commitStats, dayVerdict } from '../commit.js';
 import { levelOf, totalPoints, pointsOn } from '../rewards.js';
 import { tintHex } from '../icons.js';
 import { openCapture, openTaskForm, STATION_NAMES } from './capture.js';
 import { openTask, linkedUnit, linkedItem } from './taskopen.js';
-import { openPrayerSheet, openAdhkar } from './worship.js';
+import { openPrayerSheet, openAdhkar, openAdhkarSettings } from './worship.js';
 import { openHabitLog } from './habits.js';
 import { openChecklistRun } from './plan.js';
 import { examsBetween, openExam } from './study.js';
@@ -25,7 +30,7 @@ import { openWeekReview, reviewDone } from './review.js';
 import { openEventForm } from './eventform.js';
 import { freeIn, sleepTimes } from '../sleep.js';
 import { hifzToday, pagesLabel } from '../hifz.js';
-import { fastInfo, fastedOn, setFasted } from '../fasting.js';
+import { fastInfo, fastedOn, fastRecord } from '../fasting.js';
 import { duasFor } from './duas.js';
 import { suggestionsFor, fillPlan } from '../suggest.js';
 import { careDue } from '../care.js';
@@ -78,7 +83,7 @@ function collect(today) {
   }
   // الصيام: إذا اليوم سنّة (أو رمضان)
   const fi = fastInfo(today);
-  if (fi.reasons.length) out.push({ kind: 'fast', fi, station: 'fajr', done: fastedOn(today) });
+  if (!fi.forbidden && (fi.reasons.length || fastRecord(today))) out.push({ kind:'fast', fi, station:'fajr', done:fastedOn(today), skipped:['missed','stopped'].includes(fastRecord(today)?.status) });
   // الحفظ: الجديد والمراجعة بمحطة الفجر (إذا في خطة)
   const hz = hifzToday(today);
   if (hz && (hz.portion || hz.log.new || hz.near.length || hz.far.length)) out.push({ kind: 'hifz', hz, station: store.state.quran.hifzPlan?.period || 'fajr', done: hz.done });
@@ -123,7 +128,8 @@ function setMark(day, k, v) {
 }
 // وين بتعدّل هالعنصر، وكيف بتطفيه
 function itemSettings(x) {
-  if (x.kind === 'quran' || x.kind === 'adhkar') return () => { location.hash = '#/tracks/worship'; };
+  if (x.kind === 'adhkar') return () => openAdhkarSettings(x.list);
+  if (x.kind === 'quran') return () => { location.hash = '#/tracks/worship'; };
   if (x.kind === 'fast') return () => { location.hash = '#/tracks/fasting'; };
   if (x.kind === 'hifz') return () => { location.hash = '#/tracks/hifz'; };
   if (x.kind === 'habit') return () => { location.hash = '#/tracks/habits'; };
@@ -137,15 +143,16 @@ function itemActions(x, today) {
   const name = titleOf(x);
   const edit = itemSettings(x);
   openActions(name, [
-    !x.done ? { icon: 'check', label: 'تمّت', run: () => complete(x, today) } : { icon: 'rotate-left', label: 'رجّعها لمهام اليوم', run: () => uncomplete(x, today) },
-    !x.done && !x.skipped ? { icon: 'close', label: 'ما تمّت اليوم', sub: 'بتنزل من المحطات لـ«ما تمّت اليوم» تحت', run: () => skip(x, today) } : null,
-    x.skipped ? { icon: 'rotate-left', label: 'رجّعها لمهام اليوم', run: () => setMark(today, itemKey(x), null) } : null,
+    ['fast','adhkar'].includes(x.kind) ? null : !x.done ? { icon: 'check', label: 'تمّت', run: () => complete(x, today) } : { icon: 'rotate-left', label: 'رجّعها لمهام اليوم', run: () => uncomplete(x, today) },
+    x.kind!=='fast' && !x.done && !x.skipped ? { icon: 'close', label: 'ما تمّت اليوم', sub: 'بتنزل من المحطات لـ«ما تمّت اليوم» تحت', run: () => skip(x, today) } : null,
+    x.skipped && x.kind!=='fast' ? { icon: 'rotate-left', label: 'رجّعها لمهام اليوم', run: () => setMark(today, itemKey(x), null) } : null,
     { icon: 'expand', label: 'افتحها', run: () => openItem(x, today) },
     edit ? { icon: 'sliders', label: 'عدّل إعداداتها', run: edit } : null,
     x.kind !== 'task' ? { icon: 'eye-slash', label: 'شيلها من مهام اليوم', sub: 'ما عاد تطلع هون — بترجّعها من الإعدادات', danger: true, run: () => { setTodayOff(x, true); toast(`انشالت: ${name}`, { action: 'تراجع', onAction: () => setTodayOff(x, false) }); } } : null,
   ]);
 }
 function skip(x, today) {
+  if(x.kind==='fast')return openFast(today);
   haptic('select');
   const k = itemKey(x);
   setMark(today, k, 'skip');
@@ -215,6 +222,7 @@ function alerts(today) {
     const n = daysBetween(today, e.date);
     out.push(row('var(--c-study)', e.kindLabel, `${e.subjectName} — ${e.lectures} محاضرة · جاهزيتك ${Math.round(e.ready * 100)}%`, inDaysText(n), () => openExam(e.id)));
   }
+  for(const {e,label} of workAlerts(store.state,today))out.push(row('var(--c-study)',label,e.title,shortDate(e.date)+(e.time?' · '+time12(e.time):''),()=>openWork(e.id)));
   // الأحداث (مواعيد، مناسبات، سفر) اليوم وبكرة
   for (const [d, when] of [[today, 'اليوم'], [addDays(today, 1), 'بكرة']]) {
     for (const e of eventsOn(d).filter((x) => x.source === 'event' && (x.first || !x.span))) {
@@ -292,8 +300,9 @@ function stations(today, items) {
       list.length ? h('div', { class: 'st3-list' }, list.map((x) => card(x, today))) : null,
       shops, sun);
     // اقتراحات للفراغ: بأول فترة جاية فيها نص ساعة فاضية أو أكتر
-    if (!suggShown && !past && free >= 0.5 && !suggDismissed(today, k)) {
-      const box = suggBox(today, k, Math.round(free * 60), block);
+    if (!suggShown && !past && free*60 >= 5 && !suggDismissed(today, k)) {
+      const gap=studyWindow(today,k,now?nowMinOfLogical():null,Math.round(free*60));
+      const box=gap.minutes>=5?suggBox(today,k,gap.minutes,block,gap,now&&!gap.later):null;
       if (box) { block.classList.remove('empty'); block.append(box); suggShown = true; }
     }
     wrap.append(block);
@@ -413,8 +422,45 @@ function bagCard(today) {
 /* ---------- اقتراحات الفراغ ---------- */
 const SUGG_KEY = 'manz:suggOff';
 function suggDismissed(today, k) { try { return localStorage.getItem(SUGG_KEY) === `${today}:${k}`; } catch { return false; } }
-function suggBox(today, k, freeMin, block) {
-  const list = suggestionsFor(today).filter((x) => x.est <= freeMin + 15).slice(0, 4);
+function suggBox(today,k,freeMin,block,gap,now) {
+  const list=suggestionsFor(today,freeMin,gap.start).filter(x=>x.est<=freeMin);
+  if(list[0]?.kind==='study'){
+    const box=h('div',{class:'sg-box'});
+    let i=0;
+    const apply=(x,start)=>{
+      if(!x.task){
+        if(x.go==='khatma')openKhatma(today);else if(x.go==='qada')openQadaSheet(today);else if(x.go)location.hash=x.go;
+        return;
+      }
+      const id=x.task.studyBlock?.examId;
+      if(id&&!store.state.exams.some(e=>e.id===id&&preparing(store.state,e)))return toast('تغيّر موعد المذاكرة. حدّث الاقتراح.',{kind:'warn'});
+      const t=addTask({...x.task,date:today,period:k});
+      if(start&&t)openTask(t,today);else toast('انضافت لمهامك');
+    };
+    const hide=()=>{try{localStorage.setItem(SUGG_KEY,today+':'+k)}catch{}box.remove()};
+    const draw=()=>{
+      const x=list[i%list.length];
+      const action=(txt,fn)=>h('button',{class:'link-btn',type:'button',onclick:fn},txt);
+      const start=()=>apply(x,now);
+      const label=x.task?(now?'ابدأ':'أضف للفترة'):'افتح';
+      const next=()=>{i++;draw()};
+      const later=()=>{
+        if(x.kind!=='study')return hide();
+        store.update(s=>{s.settings.studyLater={...Object.fromEntries(Object.entries(s.settings.studyLater||{}).filter(([,t])=>t>Date.now())),[x.key]:Date.now()+1800000}});
+        toast('أجّلنا الاقتراح نصف ساعة');
+      };
+      const controls=()=>h('div',{class:'acad-links'},action(label,start),list.length>1?action('بدّل',next):null,action('أجّل',later));
+      const detail=()=>openSheet('استثمار وقت الفراغ',(el,close)=>fill(el,[
+        h('div',{class:'acad-note'},x.title,h('div',{},x.why),h('div',{},x.sub)),
+        h('button',{class:'btn block',onclick:()=>{close();start()}},label)
+      ]));
+      fill(box,[h('div',{class:'sg-t'},icon('lightbulb',12),h('span',{},'عندك '+minutesText(freeMin)+' فراغ'),action(icon('close',12),hide)),
+        h('button',{class:'sg-it acad-idea',style:{'--c':x.c},onclick:detail},h('span',{class:'sg-ic'},icon(x.ic,13)),
+        h('span',{class:'sg-in'},h('b',{},x.title,x.why?h('em',{},x.why):null),h('small',{},x.sub)),icon('chevL',13)),controls()]);
+    };
+    draw();return box;
+  }
+  list.splice(4);
   if (!list.length) return null;
   const plan = fillPlan(list, freeMin);
   const sum = plan.reduce((a, x) => a + x.est, 0);
@@ -458,7 +504,7 @@ function titleOf(x) {
   if (x.kind === 'care') return x.slot === 'am' ? 'روتين الصبح' : 'روتين الليل';
   if (x.kind === 'care-session') return `${x.x.name} — الجلسة ${(x.x.done || []).length + 1}`;
   if (x.kind === 'care-rec') return x.x.name;
-  if (x.kind === 'fast') return `صيام ${x.fi.reasons.map((r) => r.name).join(' و')}`;
+  if (x.kind === 'fast') return `صيام ${x.fi.reasons.map((r) => r.name).join(' و')||'اليوم'}`;
   if (x.kind === 'habit') return x.hb.name;
   if (x.kind === 'muhasaba') return 'محاسبة النفس';
   if (x.kind === 'review') return 'مراجعة الأسبوع';
@@ -470,7 +516,7 @@ function openItem(x, today) {
   else if (x.kind === 'hifz') { location.hash = '#/tracks/hifz'; }
   else if (x.kind === 'care') openCareRoutine(x.slot, today);
   else if (x.kind === 'care-session' || x.kind === 'care-rec') { location.hash = '#/tracks/care'; }
-  else if (x.kind === 'fast') { const v = !fastedOn(today); setFasted(today, v); if (v) toast('تقبّل الله صيامك'); }
+  else if (x.kind === 'fast') openFast(today);
   else if (x.kind === 'habit') openHabitLog(today, x.hb.id);
   else if (x.kind === 'muhasaba') openMuhasaba(today);
   else if (x.kind === 'review') openWeekReview(weekStartOf(today));
@@ -478,17 +524,17 @@ function openItem(x, today) {
 }
 // «تمّت» لكل الأنواع: اللي إله سجلّ حقيقي (الأذكار، الورد، الصيام) بيتسجّل فيه، والباقي بعلامة لليوم
 function complete(x, today) {
+  if(x.kind==='fast'||x.kind==='adhkar')return openItem(x,today);
   haptic('done');
   const k = itemKey(x);
   const clearSkip = () => { if (markOf(today, k) === 'skip') setMark(today, k, null); };
-  if (x.kind === 'adhkar') { clearSkip(); setAdhkarDone(today, x.list.id, true); toast(`تمّت: ${x.list.name}`, { action: 'تراجع', onAction: () => setAdhkarDone(today, x.list.id, false) }); }
-  else if (x.kind === 'task') { clearSkip(); setDone(x.t.id, today, true); toast(`تمّت: ${x.t.title}`, { action: 'تراجع', onAction: () => setDone(x.t.id, today, false) }); }
+  if (x.kind === 'task') { clearSkip(); setDone(x.t.id, today, true); toast(`تمّت: ${x.t.title}`, { action: 'تراجع', onAction: () => setDone(x.t.id, today, false) }); }
   else if (x.kind === 'quran' && x.w.to >= x.w.nowPage) {
     clearSkip();
     const to = x.w.to;
     const pages = readQuranTo(today, to);
     toast(`تمّ الورد — وصلت لصفحة ${to}`, pages > 0 ? { action: 'تراجع', onAction: () => unreadQuran(today, pages, to) } : {});
-  } else if (x.kind === 'fast') { clearSkip(); setFasted(today, true); toast('تقبّل الله صيامك', { action: 'تراجع', onAction: () => setFasted(today, false) }); }
+  }
   // السلوك بنسبة مش «تمّت»: منفتح التقييم حتى التطبيق يعرف يحسب
   else if (x.kind === 'habit') { clearSkip(); openHabitLog(today, x.hb.id); }
   else { setMark(today, k, 'done'); toast(`تمّت: ${titleOf(x)}`, { action: 'تراجع', onAction: () => setMark(today, k, null) }); }
@@ -496,9 +542,7 @@ function complete(x, today) {
 function uncomplete(x, today) {
   const k = itemKey(x);
   if (markOf(today, k)) { setMark(today, k, null); return; }
-  if (x.kind === 'adhkar') setAdhkarDone(today, x.list.id, false);
-  else if (x.kind === 'task') setDone(x.t.id, today, false);
-  else if (x.kind === 'fast') setFasted(today, false);
+  if (x.kind === 'task') setDone(x.t.id, today, false);
   else openItem(x, today);
 }
 
@@ -510,7 +554,8 @@ function card(x, today, { backlogMode = false } = {}) {
   let avatar = null;
   if (x.kind === 'adhkar') {
     avatar = h('span', { class: 'task-avatar' }, x.list.image ? h('img', { src: x.list.image, alt: '', loading: 'lazy' }) : icon('hands', 26));
-    meta.push(tag('عبادات'), sep(), h('span', { class: 'task-meta-num' }, `${x.list.items.length} ذكر`));
+    const progress=adhkarProgress(today,x.list.id);
+    meta.push(tag('عبادات'),sep(),h('span',{class:'task-meta-num'},progress.started?progress.detail+(progress.done?'':' · متابعة'):progress.total+' ذكر'));
   } else if (x.kind === 'quran') {
     avatar = h('span', { class: 'task-avatar' }, icon('quran', 26));
     meta.push(tag('عبادات'), sep(), h('span', { class: 'task-meta-num' }, `ص ${x.w.from} ← ${x.w.to}`), sep(), h('span', { class: 'task-meta-num' }, `قرأت ${x.w.read} من ${x.w.target}`));
@@ -519,7 +564,7 @@ function card(x, today, { backlogMode = false } = {}) {
     meta.push(tag('عناية'), sep(), h('span', null, x.kind === 'care' ? `${x.done} من ${x.total} خطوات` : x.kind === 'care-session' ? `من ${x.x.total}` : 'موعدها اليوم'));
   } else if (x.kind === 'fast') {
     avatar = h('span', { class: 'task-avatar' }, icon('moon', 24));
-    meta.push(tag('صيام'), sep(), h('span', null, x.done ? 'تقبّل الله' : 'اضغط لتعلّم إنك صايم'));
+    meta.push(tag('صيام'), sep(), h('span', null, fastingLabel(today)));
   } else if (x.kind === 'hifz') {
     avatar = h('span', { class: 'task-avatar' }, icon('brain', 24));
     const z = x.hz;
@@ -562,8 +607,8 @@ function card(x, today, { backlogMode = false } = {}) {
   // مهمة السلوك: الدائرة فيها «٪» وبتفتح التقييم (حتى لو انقيّمت قبل، لتعدّل النسبة)
   const isHabit = x.kind === 'habit';
   const check = h('button', {
-    type: 'button', class: `tc-check${x.done ? ' on' : ''}${isHabit ? ' pct' : ''}`, 'aria-label': isHabit ? 'قيّم' : x.done ? 'رجّعها' : 'تمّت',
-    onclick: (e) => { e.stopPropagation(); if (isHabit) { openHabitLog(today, x.hb.id); return; } if (x.done) uncomplete(x, today); else { el.classList.add('just-done'); setTimeout(() => complete(x, today), 220); } },
+    type: 'button', class: `tc-check${x.done ? ' on' : ''}${isHabit ? ' pct' : ''}`, 'aria-label':x.kind==='fast'?'تسجيل الصيام':x.kind==='adhkar'?'فتح الأذكار':isHabit ? 'قيّم' : x.done ? 'رجّعها' : 'تمّت',
+    onclick: (e) => { e.stopPropagation(); if(x.kind==='fast'||x.kind==='adhkar')return openItem(x,today); if (isHabit) { openHabitLog(today, x.hb.id); return; } if (x.done) uncomplete(x, today); else { el.classList.add('just-done'); setTimeout(() => complete(x, today), 220); } },
   }, isHabit && !x.done ? h('span', { class: 'tc-pct' }, x.score != null ? `${Math.round(x.score * 100)}` : '٪') : icon('check', 18));
   const el = h('div', {
     class: `task-card${x.done ? ' is-done' : ''}${x.kind === 'muhasaba' ? ' is-night' : ''}`, role: 'button', tabindex: '0',
@@ -725,8 +770,8 @@ function skippedRow(today, items) {
       h('span', { class: 'ds-more' }, skipOpen ? 'إخفاء' : 'عرض')),
     skipOpen ? h('div', { class: 'sk-list' }, list.map((x) => h('div', { class: 'sk-it', style: { '--c': colorOf(x) } },
       h('span', { class: 'sk-nm' }, titleOf(x)),
-      h('button', { type: 'button', class: 'sk-b', onclick: () => complete(x, today) }, icon('check', 11), 'تمّت'),
-      h('button', { type: 'button', class: 'sk-b', onclick: () => setMark(today, itemKey(x), null) }, icon('rotate-left', 11), 'رجّعها')))) : null]);
+      h('button', { type: 'button', class: 'sk-b', onclick: () => complete(x, today) }, icon('check', 11), x.kind==='fast'?'تعديل التسجيل':x.kind==='adhkar'?'متابعة':'تمّت'),
+      x.kind==='fast'?null:h('button', { type: 'button', class: 'sk-b', onclick: () => setMark(today, itemKey(x), null) }, icon('rotate-left', 11), 'رجّعها')))) : null]);
   draw();
   return pane;
 }

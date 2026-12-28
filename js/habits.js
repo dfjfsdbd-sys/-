@@ -1,4 +1,6 @@
 // العادات والسلوك: امتناع (ترك إدمان الهاتف) أو بناء (غض البصر، تمارين)، بتقييم يومي بالنسبة
+import { logicalToday } from './prayer.js';
+import { correctDay, habitEntryScore } from './settlement.js';
 import { store, uid } from './store.js';
 import { award, revoke, POINTS } from './rewards.js';
 import { addDays, weekStartOf, weekDates } from './dates.js';
@@ -26,14 +28,7 @@ export const habitById = (id) => store.state.habits.find((h) => h.id === id);
 export function habitEntry(day, id) { return store.state.habitLog?.[day]?.[id] || null; }
 // درجة اليوم 0..1 (null = ما انسجل)
 export function habitScore(day, id) {
-  const e = habitEntry(day, id);
-  if (!e) return null;
-  if (typeof e.score === 'number') return e.score;
-  if (typeof e.value === 'number') {
-    const h = habitById(id);
-    if (h?.limit) return h.direction === 'atLeast' ? Math.min(1, e.value / h.limit) : (e.value <= h.limit ? 1 : Math.max(0, 1 - (e.value - h.limit) / h.limit));
-  }
-  return e.done ? 1 : 0;
+  return habitEntryScore(habitEntry(day, id), habitById(id));
 }
 export const habitOk = (day, id) => { const s = habitScore(day, id); return s != null && s >= passThreshold(); };
 
@@ -42,6 +37,11 @@ export function logHabit(day, id, entry) {
     s.habitLog[day] = s.habitLog[day] || {};
     if (entry == null) delete s.habitLog[day][id];
     else s.habitLog[day][id] = { ...entry, at: Date.now() };
+    correctDay(s, day, [id], logicalToday(), { replaceCheck:true });
+    if (habitById(id)?.rhythm?.type === 'weekly') {
+      const weeks = s.commitment?.weeks || {};
+      for (const k of Object.keys(weeks)) if (weeks[k].end >= day) delete weeks[k];
+    }
   });
   const k = `habit:${day}:${id}`;
   revoke(k);

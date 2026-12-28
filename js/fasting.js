@@ -2,6 +2,9 @@
 import { store } from './store.js';
 import { addDays, hijriParts, weekday, daysBetween, daysText, inDaysText } from './dates.js';
 import { logicalToday } from './prayer.js';
+import { recordPayment, dueDates } from './qada.js';
+import { setPoints } from './settlement.js';
+import { validDay } from './qada.js';
 import { award } from './rewards.js';
 
 /* ---------- السنن ---------- */
@@ -68,18 +71,55 @@ export function fastInfo(day) {
   }
   if (c.white && d >= 13 && d <= 15 && m !== 9) reasons.push({ k: 'white', name: 'الأيام البيض' });
   if (c.monThu && m !== 9) { const wd = weekday(day); if (wd === 1) reasons.push({ k: 'mon', name: 'الاثنين' }); if (wd === 4) reasons.push({ k: 'thu', name: 'الخميس' }); }
-  return { reasons, forbidden: false, hijri: hp };
+  const record=fastRecord(day);
+  if (record?.type && Object.hasOwn(FAST_TYPES,record.type) && (record.automatic!==true || !reasons.length)) {
+    return { reasons:[{k:record.type,name:FAST_TYPES[record.type],must:record.type==='ramadan'}], forbidden:false, hijri:hp };
+  }
+  return { reasons, forbidden:false, hijri:hp };
 }
-export const fastedOn = (day) => Boolean(store.state.fasting?.log?.[day]);
-export function setFasted(day, v) {
-  store.update((s) => { s.fasting = s.fasting || fcfg(); s.fasting.log = s.fasting.log || {}; if (v) s.fasting.log[day] = true; else delete s.fasting.log[day]; });
-  if (v) award(`fast:${day}`, 15, 'صيام', day);
+
+export const FAST_TYPES = { voluntary:'تطوّع', qada:'قضاء', ramadan:'رمضان', vow:'نذر' };
+export const FAST_STATES = { planned:'ناوي أصوم', active:'صائم الآن', done:'أتممت', missed:'لم أصم', stopped:'لم أكمل' };
+export const fastComplete = e => e===true || e?.status==='done';
+export const fastRecord = day => {
+  const e=store.state.fasting.log[day];
+  return e===true ? {status:'done'} : e || null;
+};
+export const fastedOn = day => fastComplete(store.state.fasting.log[day]);
+
+// رصيد القضاء ومهمة اليوم والمكافأة جزء من نفس معاملة الحفظ.
+export function applyFast(s,day,next) {
+  if(!validDay(day) || (next && next!==true && (!Object.hasOwn(FAST_STATES,next.status) ||
+      !Object.hasOwn(FAST_TYPES,next.type) || (next.debited && (next.status!=='done'||next.type!=='qada'))))) throw new Error('invalid-fast');
+  const old=s.fasting.log[day];
+  const delta=Number(!!old?.debited)-Number(!!next?.debited);
+  if(delta){
+    const balance=Number(s.qada.fasts || 0);
+    if(!Number.isSafeInteger(balance)||balance+delta<0) throw new Error('balance');
+    s.qada.fasts=balance+delta;
+    (s.qada.log ||= []).push({d:day,kind:'fast',delta,linked:true,at:Date.now()});
+  }
+  if(next) s.fasting.log[day]=next; else delete s.fasting.log[day];
+  if(s.dayMarks?.[day]) delete s.dayMarks[day].fast;
+  setPoints(s,'fast:'+day,fastComplete(next)?15:0,'صيام',day);
+  setPoints(s,'qada:fast:'+day,next?.debited?2:0,'قضاء',day);
+}
+export async function saveFast(day,next,expected=fastRecord(day)) {
+  if(JSON.stringify(expected)!==JSON.stringify(fastRecord(day))) throw new Error('changed');
+  if(next && (fastInfo(day).forbidden || (day>logicalToday() && next.status!=='planned'))) throw new Error('date');
+  const previous=store.state.fasting.log[day];
+  const saved=next?{...next,at:Date.now()}:null;
+  await store.checkedEdit(s=>applyFast(s,day,saved));
+  return async()=>{
+    if(JSON.stringify(saved)!==JSON.stringify(fastRecord(day))) throw new Error('changed');
+    await store.checkedEdit(s=>applyFast(s,day,previous));
+  };
 }
 function shawwalCount(day) {
   const hp = hijriParts(day);
   if (!hp) return 0;
   let n = 0;
-  for (let i = 1; i <= 30; i++) { const d = addDays(day, -i); const p = hijriParts(d); if (!p || p.month !== 10 || p.year !== hp.year) break; if (fastedOn(d)) n += 1; }
+  for (let i = 1; i <= 30; i++) { const d = addDays(day, -i); const p = hijriParts(d); if (!p || p.month !== 10 || p.year !== hp.year) break; if (fastedOn(d) && (!fastRecord(d).type || fastRecord(d).type==='voluntary')) n += 1; }
   return n;
 }
 export function upcomingFasts(today = logicalToday(), n = 4) {
@@ -91,54 +131,26 @@ export function upcomingFasts(today = logicalToday(), n = 4) {
   }
   return out;
 }
-export const monthFasts = (monthKey) => Object.keys(store.state.fasting?.log || {}).filter((d) => d.startsWith(monthKey)).length;
+export const monthFasts = (monthKey) => Object.keys(store.state.fasting?.log || {}).filter((d) => d.startsWith(monthKey) && fastedOn(d)).length;
 
 /* ---------- القضاء ---------- */
 export const QADA_PRAYERS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 const qd = () => ({ prayers: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, fasts: 0, log: [], ...(store.state.qada || {}) });
 export const qada = qd;
 export function qadaAdd(kind, delta, day = logicalToday()) {
-  store.update((s) => {
+  if (kind !== 'fast' && delta < 0) {
+    const date = dueDates(store.state, kind, day)[0] || null;
+    return store.update(s => recordPayment(s, kind, date, day));
+  }
+  store.update(s => {
     s.qada = qd();
     if (kind === 'fast') s.qada.fasts = Math.max(0, (s.qada.fasts || 0) + delta);
     else s.qada.prayers[kind] = Math.max(0, (s.qada.prayers[kind] || 0) + delta);
-    s.qada.log = [...(s.qada.log || []).slice(-200), { d: day, kind, delta }];
-    // قضيت صلاة: منشيل أقدم علامة «انضافت لحالها» لهالصلاة، فإذا عدّلت الفايتة بعدين ما بتنقص مرتين
-    if (delta < 0 && kind !== 'fast' && s.qada.auto) {
-      const old = Object.keys(s.qada.auto).filter((mk) => mk.endsWith(`:${kind}`)).sort()[0];
-      if (old) { s.qada.auto = { ...s.qada.auto }; delete s.qada.auto[old]; }
-    }
+    s.qada.log = [...(s.qada.log || []).slice(-199), { d: day, kind, delta }];
   });
-  if (delta < 0) award(`qada:${day}:${kind}:${(store.state.qada.log || []).length}`, 2, 'قضاء', day);
+  if (delta < 0) award(`qada:${day}:${kind}:${Date.now()}`, 2, 'قضاء', day);
 }
-/* القضاء التلقائي: «فاتتني» بتزيد القضاء، وإذا رجعت عدّلتها بتنقص */
 export const qadaAutoOn = () => store.state.settings.qadaAuto !== false;
-export function onPrayerChange(day, key, prev, next) {
-  if (!qadaAutoOn() || !QADA_PRAYERS.includes(key) || prev === next) return null;
-  const mk = `${day}:${key}`;
-  if (next === 'missed') {
-    store.update((s) => {
-      s.qada = qd();
-      const keep = addDays(logicalToday(), -90);
-      const auto = Object.fromEntries(Object.entries(s.qada.auto || {}).filter(([k]) => k.slice(0, 10) >= keep));
-      auto[mk] = true;
-      s.qada.auto = auto;
-      s.qada.prayers = { ...s.qada.prayers, [key]: (s.qada.prayers[key] || 0) + 1 };
-      s.qada.log = [...(s.qada.log || []).slice(-200), { d: day, kind: key, delta: 1, auto: true }];
-    });
-    return 'added';
-  }
-  if (prev === 'missed' && store.state.qada?.auto?.[mk]) {
-    store.update((s) => {
-      s.qada = qd();
-      s.qada.auto = { ...s.qada.auto };
-      delete s.qada.auto[mk];
-      s.qada.prayers = { ...s.qada.prayers, [key]: Math.max(0, (s.qada.prayers[key] || 0) - 1) };
-    });
-    return 'removed';
-  }
-  return null;
-}
 // صلوات مبارح اللي ما انسجّلت (منسأل عنها مرة وحدة، وبس إذا إنت عم تسجّل صلواتك عادةً)
 export function unloggedAsk(today = logicalToday()) {
   if (!qadaAutoOn()) return null;

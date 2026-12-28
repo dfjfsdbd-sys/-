@@ -1,7 +1,7 @@
 // المزامنة مع Google Drive
 // ملف واحد بدرايفك (manzumati-backup.json). صلاحية drive.file: التطبيق ما بيشوف إلا الملفات اللي هو عملها.
 // لا سيرفر ولا وسيط: البيانات بتروح من جهازك لدرايفك مباشرة. كل شي هون اختياري وبيفشل بهدوء بلا نت.
-import { store, backupPayload, isBackup, saveManualSnapshot } from './store.js';
+import { store, backupPayload, isBackup } from './store.js';
 import { isLegacyBackup, fromLegacy } from './legacy.js';
 
 // نفس معرّف التطبيق تبع النسخة الأولى (مربوط بعنوان موقعك على GitHub Pages)
@@ -104,10 +104,14 @@ async function dfetch(url, opts = {}) {
 async function findFile(name) {
   const q = encodeURIComponent(`name='${name}' and trashed=false`);
   const j = await (await dfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=5`)).json();
-  return (j.files || [])[0] || null;
+  if (!Array.isArray(j.files)) throw new Error('remote-read');
+  return j.files[0] || null;
 }
 async function upload() {
+  if (store.syncBlocked) throw new Error('store-locked');
   const file = await findFile(FILE);
+  // تبويب قديم قد يكون ما زال يحمل طلب رفع مؤجلاً من قبل الدمج.
+  if (store.syncBlocked || !await store.flush() || store.syncBlocked) throw new Error('store-locked');
   const meta = file ? {} : { name: FILE, description: 'نسخة احتياطية من المنظومة الإنتاجية' };
   const b = `-------manz${Date.now()}`;
   const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(backupPayload())}\r\n--${b}--`;
@@ -125,6 +129,9 @@ async function rememberEmail() {
 
 /* ---------- العمليات ---------- */
 const ERR = {
+  'remote-read': 'ما قدرنا نتحقّق من النسخة الموجودة على درايف. ما رفعنا شي.',
+  'store-locked': 'الرفع متوقف. راجع نتيجة الدمج أو حالة الحفظ أولاً.',
+  'restore-failed': 'ما قدرنا نحفظ اللقطة أو النسخة المسترجعة. ما بدّلنا بياناتك.',
   'needs-signin': 'لازم تفوت على حسابك مرة تانية. اضغط «ارفع هلّق».',
   expired: 'انتهى الإذن. اضغط «ارفع هلّق» مرة تانية.',
   denied: 'انلغى تسجيل الدخول.', access_denied: 'انلغى تسجيل الدخول.', popup_closed: 'انسكّرت نافذة جوجل.',
@@ -134,14 +141,17 @@ const ERR = {
 export const driveError = (e) => ERR[String(e?.message || e)] || 'ما زبطت المزامنة. جرّب بعدين.';
 
 export async function connectDrive() {
+  if (store.syncBlocked) throw new Error('store-locked');
   if (!navigator.onLine) throw new Error('offline');
   await prepareDrive();
   await requestToken();
   await rememberEmail();
-  cfg.connected = true; saveCfg();
-  // إذا في نسخة على درايف وجهازك فاضي، منرجّعلك ياها بدل ما نكتب فوقها
-  const remote = await peekRemote().catch(() => null);
-  if (remote && isEmptyLocal()) return { remote };
+  // أول ربط: حتى النسخة الأصغر قد تحوي أياماً مفقودة. فشل القراءة لا يعني أن الملف غائب.
+  const remote = await peekRemote();
+  cfg.connected = true;
+  cfg.remoteReview = Boolean(remote);
+  saveCfg();
+  if (remote) return { remote };
   await syncNow({ silent: false });
   return { remote: null };
 }
@@ -152,29 +162,41 @@ export function disconnectDrive() {
   saveCfg();
 }
 export function setDriveAuto(on) { cfg.auto = Boolean(on); saveCfg(); }
+export function approveRemoteReview() {
+  if (cfg.remoteReview) { delete cfg.remoteReview; saveCfg(); }
+}
 
+// «وزن» البيانات: كم مهمة ومادة وأيام صلوات وتعهّد… — حتى ما نكتب نسخة صغيرة فوق نسخة كبيرة بالغلط
+export function dataWeight(d) {
+  if (!d) return 0;
+  const n = (o) => Object.keys(o || {}).length;
+  return (d.tasks?.length || 0) + (d.subjects?.length || 0) + (d.exams?.length||0) + (d.assignments?.length||0) + (d.series?.length || 0) + (d.books?.length || 0) + (d.habits?.length || 0)
+    + n(d.prayers?.log) + n(d.commitLog) + n(d.habitLog) + n(d.quran?.log) + (d.unitLog?.length || 0);
+}
 let running = null;
+let comparing = false;
+export function pauseForComparison(active) { comparing = active; }
 export function syncNow({ silent = true } = {}) {
-  if (!cfg.connected || !navigator.onLine) return Promise.resolve(false);
+  if (!silent && !store.locked && (store.syncBlocked || !navigator.onLine)) return Promise.reject(new Error(store.syncBlocked ? 'store-locked' : 'offline'));
+  if (comparing || store.syncBlocked || !cfg.connected || !navigator.onLine || (silent && cfg.remoteReview)) return Promise.resolve(false);
   if (running) return running;
   if (silent) {
     const changed = cfg.lastLocalChange && (!cfg.lastSync || cfg.lastLocalChange > cfg.lastSync);
     const recent = cfg.lastSync && Date.now() - cfg.lastSync < AUTO_GAP;
     if (!changed || recent) return Promise.resolve(false);
+    // الرفع التلقائي ما بيكتب فوق نسخة أكبر بكتير (يمكن بياناتك على الجهاز نقصت بالغلط)
+    const w = dataWeight(store.state);
+    if (cfg.lastWeight && w < cfg.lastWeight * 0.6 && cfg.lastWeight - w > 15) { cfg.shrinkBlocked = Date.now(); saveCfg(); return Promise.resolve(false); }
   }
   emit();
   running = getToken(silent)
     .then(upload)
-    .then(() => { cfg.lastSync = Date.now(); if (cfg.fromV1) delete cfg.fromV1; saveCfg(); return true; })
+    .then(() => { cfg.lastSync = Date.now(); cfg.lastWeight = dataWeight(store.state); delete cfg.remoteReview; delete cfg.shrinkBlocked; if (cfg.fromV1) delete cfg.fromV1; saveCfg(); return true; })
     .catch((e) => { if (!silent) throw e; return false; })
     .finally(() => { running = null; emit(); });
   return running;
 }
 
-function isEmptyLocal() {
-  const s = store.state;
-  return !s.tasks.length && !s.subjects.length && !s.series.length && !s.habits.length;
-}
 // شو في على درايف: نسخة جديدة، أو نسخة النسخة الأولى
 export async function peekRemote() {
   await getToken(false);
@@ -185,22 +207,27 @@ export async function peekRemote() {
   let data = null;
   if (isBackup(p)) data = p.data;
   else if (isLegacyBackup(p)) data = fromLegacy(p);
-  if (!data) return null;
+  if (!data) throw new Error('remote-read');
   return {
     data, legacy, modified: file.modifiedTime,
     summary: `${data.tasks?.length || 0} مهمة · ${data.subjects?.length || 0} مادة · ${data.series?.length || 0} سلسلة`,
   };
 }
 export async function applyRemote(remote) {
-  await saveManualSnapshot('قبل الاسترجاع من درايف');
-  store.replaceAll(remote.data);
-  cfg.lastSync = Date.now(); cfg.lastLocalChange = null; saveCfg();
+  if (!await store.replaceAll(remote.data, { snapshot: 'قبل الاسترجاع من درايف' })) throw new Error('restore-failed');
+  delete cfg.remoteReview;
+  cfg.lastSync = Date.now(); cfg.lastLocalChange = null; cfg.lastWeight = dataWeight(remote.data); saveCfg();
 }
 
 // أي تعديل بالتطبيق: منسجّل إنو في تغيير، ومنرفع بصمت بعد دقيقة إذا الإذن لسّا صالح
 let debounce = 0;
+// التغيير المعلّق كان يخصّ البيانات السابقة، ما منرفع النسخة المسترجعة عند إعادة الفتح.
+export function clearPendingSync() {
+  clearTimeout(debounce);
+  if (cfg.lastLocalChange) { cfg.lastLocalChange = null; saveCfg(); }
+}
 export function markChanged() {
-  if (!cfg.connected || !cfg.auto) return;
+  if (store.syncBlocked || !cfg.connected || !cfg.auto) return;
   cfg.lastLocalChange = Date.now();
   try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch { /* */ }
   if (!tokenValid()) return;
@@ -293,7 +320,7 @@ export async function uploadPublicImage(blob, name) {
 
 // عند فتح التطبيق: منحضّر عميل جوجل، ومنرفع إذا صار يوم من آخر نسخة والإذن صالح
 export function armDrive() {
-  if (!cfg.connected) return;
+  if (store.syncBlocked || !cfg.connected) return;
   if (navigator.onLine) prepareDrive().catch(() => {});
   const last = cfg.lastSync || 0;
   if (cfg.auto && tokenValid() && Date.now() - last > DAILY_GAP) syncNow({ silent: true });

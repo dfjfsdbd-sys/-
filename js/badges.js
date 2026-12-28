@@ -1,3 +1,4 @@
+import { fastComplete } from './fasting.js';
 // الأوسمة: بتنفتح لحالها لما توصل لإنجاز حقيقي، والمقفولة بتبيّن قدّيش باقيلك
 import { store } from './store.js';
 import { logicalToday } from './prayer.js';
@@ -35,7 +36,7 @@ export const BADGES = [
   { id: 'commit30', name: 'شهر تعهّد', icon: 'seedling', c: '#e0705f', desc: '30 يوم تعهّد ورا بعض', target: 30, cur: () => (store.state.commitment?.active ? commitStats(logicalToday())?.best || 0 : 0) },
   { id: 'muhasaba30', name: '30 ليلة محاسبة', icon: 'feather', c: '#a682e8', desc: 'حاسبت حالك 30 ليلة', target: 30, cur: () => Object.values(store.state.muhasaba || {}).filter((x) => x?.at).length },
   { id: 'sunnah7', name: 'السنن أسبوع', icon: 'star', c: '#35b791', desc: '12 ركعة سنن 7 أيام ورا بعض', target: 7, cur: () => sunnahStreak(logicalToday()) },
-  { id: 'fast10', name: '10 أيام صيام', icon: 'moon', c: '#6F86D9', desc: 'صمت 10 أيام سنّة', target: 10, cur: () => Object.keys(store.state.fasting?.log || {}).length },
+  { id: 'fast10', name: '10 أيام صيام', icon: 'moon', c: '#6F86D9', desc: 'صمت 10 أيام سنّة', target: 10, cur: () => Object.values(store.state.fasting?.log || {}).filter(fastComplete).length },
   { id: 'wake14', name: 'صحيان أسبوعين', icon: 'cloud-sun', c: '#F0C96A', desc: 'صحيت عالفجر 14 يوم ورا بعض', target: 14, cur: () => wakeStreak(logicalToday()) },
   { id: 'istighfar1000', name: '1000 استغفار', icon: 'hands-praying', c: '#35b791', desc: 'استغفرت 1000 مرة بالعدّاد', target: 1000, cur: () => dhikrTotal('istighfar') },
   { id: 'work30', name: '30 تمرين', icon: 'dumbbell', c: '#e0705f', desc: 'تمرّنت 30 مرة', target: 30, cur: () => (store.state.sport.workouts || []).length },

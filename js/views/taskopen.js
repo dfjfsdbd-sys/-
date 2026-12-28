@@ -57,8 +57,12 @@ export function openTask(t, day = logicalToday()) {
     const l = sj?.lectures.find((x) => x.id === t.link.unitId);
     if (sj) { color = sj.color || color; image = l?.image || sj.image || image; }
     if (l) mastery = `${sj.name} — الإتقان الحالي: ${masteryLabel(l.mastery || 0)}`;
-    finishOptions = l ? MASTERY_OPTS : null;
+    finishOptions = l ? (t.studyBlock?[{label:'درست جزءًا',sub:'كمّل من هون بالفراغ الجاي',value:0,icon:'clock'},...MASTERY_OPTS]:MASTERY_OPTS) : null;
     onFinish = (sec, v) => {
+      if(l&&t.studyBlock)store.update(st=>{
+        const unit=st.subjects.find(x=>x.id===sj.id)?.lectures.find(x=>x.id===l.id);
+        if(unit)unit.resumeMinutes=v===0?(unit.resumeMinutes||0)+Math.max(1,Math.round(sec/60)):0;
+      },{silent:true});
       if (l) studyUnit('subject', sj.id, l.id, { mastery: v == null ? (l.mastery || 0) : Math.max(v, l.mastery || 0), seconds: sec, day });
       markDone();
     };
@@ -84,7 +88,7 @@ export function openTask(t, day = logicalToday()) {
   }
   openFocus({
     ...base, title: t.title, cat: tag.name, color: tintHex(color), image, masteryLine: mastery,
-    mode, readMinutes: t.estimate || 20, finishOptions, onFinish, finishTitle: 'شو عملت بالمحاضرة؟',
+    questionMinutes:t.studyBlock?.questions,focusMinutes:t.studyBlock?t.estimate:null,mode, readMinutes: t.estimate || 20, finishOptions, onFinish, finishTitle: 'شو عملت بالمحاضرة؟',
     doneLabel: done ? 'تراجع عن الإنجاز' : 'تم الإنجاز', ref: t.link || { kind: 'task', id: t.id },
   });
 }

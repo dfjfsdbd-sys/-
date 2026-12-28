@@ -1,3 +1,4 @@
+import { preparing,byDate } from './academics.js';
 // الروتين حسب النوبة: قائمة لأيام البيت وقائمة لأيام الشغل.
 // كل بند بفترته، والتطبيق بيحطّه لحاله كمهمة بالأيام الجاية (أسبوع لقدّام) حسب نوبة كل يوم.
 // بنود المكتبة (مادة، سلسلة، كتاب بدروس) بتاخد «الوحدة التالية» لحالها وما بتتكرّر.
@@ -30,11 +31,16 @@ const pendingLecs = (sj, planned) => (sj.lectures || []).filter((u) => !u.done &
 export function autoSubject(d, planned = null) {
   const s = store.state;
   const subs = (s.subjects || []).filter((x) => !x.archived);
-  const exams = (s.exams || []).filter((e) => e.subjectId && e.date >= d).sort((a, b) => a.date.localeCompare(b.date));
-  for (const e of exams) { const sj = subs.find((x) => x.id === e.subjectId); if (sj && pendingLecs(sj, planned)) return sj.id; }
+  const exams = (s.exams || []).filter(e=>e.date>=d&&preparing(s,e)).sort(byDate);
+  for(const e of exams){
+    const sj=subs.find(x=>x.id===e.subjectId);
+    if(sj&&examUnit(sj,e,planned))return sj.id;
+  }
+  if(exams.length)return null;
   return subs.map((x) => [x.id, pendingLecs(x, planned)]).filter(([, n]) => n).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
 }
 
+const examUnit=(sj,e,planned)=>sj.lectures.filter(l=>e.lectureIds?.includes(l.id)&&!planned?.has(l.id)&&(l.mastery||0)<75).sort((a,b)=>(b.resumeMinutes||b.mastery||0)-(a.resumeMinutes||a.mastery||0))[0];
 // الوحدة التالية الجديدة فقط (ما منكرّر وحدة إلها مهمة مخطّطة)
 function nextFresh(units, planned) {
   const fresh = (u) => !u.done && !planned.has(u.id) && (u.mastery || 0) < 100;
@@ -64,7 +70,9 @@ function buildTasks(it, d, kind, planned) {
     const out = [];
     for (let i = 0; i < Math.max(1, it.count || 1); i++) {
       const sid = autoSubject(d, planned);
-      const u = sid ? nextFresh(unitsFor('study', sid), planned) : null;
+      const sj=s.subjects.find(x=>x.id===sid);
+      const exam=sj&&s.exams.filter(e=>e.subjectId===sid&&e.date>=d&&preparing(s,e)).sort(byDate).find(e=>examUnit(sj,e,planned));
+      const u=exam?examUnit(sj,exam,planned):sj?nextFresh(sj.lectures,planned):null;
       if (!u) break;
       planned.add(u.id);
       out.push(newTask({ ...base, title: autoTitle('study', sid, u.id), link: makeLink('study', sid, u.id) }));
@@ -72,7 +80,7 @@ function buildTasks(it, d, kind, planned) {
     return out;
   }
   const itemId = it.itemId;
-  if (!itemId) return [];
+  if (!itemId || (it.type==='study'&&s.subjects.find(x=>x.id===itemId)?.archived)) return [];
   const units = unitsFor(it.type, itemId);
   if (it.type === 'book' && !units) {
     const b = s.books.find((x) => x.id === itemId);

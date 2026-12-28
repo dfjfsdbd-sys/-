@@ -48,7 +48,7 @@ function flipCard() {
 export function openFocus(opts) {
   const reading = opts.mode === 'read' || opts.mode === 'open';
   opts.cat = opts.cat || opts.sub;
-  let focusMin = reading ? (opts.readMinutes || 20) : (Number(localStorage.getItem('manz:focusMin')) || 25);
+  let focusMin = reading ? (opts.readMinutes || 20) : (opts.focusMinutes||Number(localStorage.getItem('manz:focusMin')) || 25);
   let breakMin = Number(localStorage.getItem('manz:breakMin')) || 5;
   let phase = 'focus', running = false, locked = false, immersive = false;
   let left = focusMin * 60, elapsed = 0, sessionTotal = 0, timer = 0, last = 0, dimT = 0;
@@ -117,7 +117,11 @@ export function openFocus(opts) {
       if (dt < 1) return;
       last += dt * 1000;
       if (phase === 'focus') { elapsed += dt; sessionTotal += dt; spentEl.textContent = hms(baseSpent + sessionTotal); }
+      const before=left;
       left -= dt;
+      if(phase==='focus'&&opts.questionMinutes&&before>opts.questionMinutes*60&&left<=opts.questionMinutes*60&&left>0){
+        haptic('success');toast('وقت الأسئلة · '+opts.questionMinutes+' د');
+      }
       if (left <= 0) {
         haptic('success');
         try { navigator.vibrate?.([200, 100, 200]); } catch { /* */ }

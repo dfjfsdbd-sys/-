@@ -4,9 +4,10 @@
 import { store, uid } from './store.js';
 import { addDays, daysBetween, weekStartOf } from './dates.js';
 import { prayersDone } from './worship.js';
-import { adhkarDone, adhkarSettings, pagesReadOn, allAdhkarLists, wirdToday } from './worship.js';
+import { adhkarProgress, adhkarSettings, pagesReadOn, allAdhkarLists, wirdToday } from './worship.js';
 import { activeHabits, habitScore, habitOk, passThreshold } from './habits.js';
-import { award, revoke, POINTS } from './rewards.js';
+import { revoke } from './rewards.js';
+import { dayResult, settleDay, correctDay, PRAYERS_REQ } from './settlement.js';
 import { logicalToday } from './prayer.js';
 
 export const QUOTA_POLICIES = {
@@ -14,8 +15,7 @@ export const QUOTA_POLICIES = {
   breakOne: { label: 'يوم زيادة عن الأسبوع الناقص', hint: 'أي نقص بالأسبوع بيزيد يوم واحد على مدّتك.' },
   breakPerUnit: { label: 'يوم زيادة عن كل وحدة ناقصة', hint: 'كل وحدة ما انعملت بتزيد يوم.' },
 };
-const WEIGHT = { essential: 2, secondary: 1 };
-export const PRAYERS_REQ = '__prayers';
+export { PRAYERS_REQ };
 const PRAYER_KEYS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 
 export const commitActive = () => Boolean(store.state.commitment?.active);
@@ -58,13 +58,14 @@ function explicit(day, id) {
   return Boolean(e.checks[id]);
 }
 function scoreOf(req, day) {
+  if (req.kind === 'prayers' && PRAYER_KEYS.some(k => store.state.prayers.log?.[day]?.[k])) return prayersDone(day) / 5;
   const sc = store.state.commitLog?.[day]?.scores?.[req.id];
   if (typeof sc === 'number') return sc;
   const ex = explicit(day, req.id);
   if (ex !== undefined) return ex ? 1 : 0;
   switch (req.kind) {
     case 'prayers': return prayersDone(day) / 5;
-    case 'adhkar': return adhkarDone(day, req.id.slice(7)) ? 1 : 0;
+    case 'adhkar': return adhkarProgress(day,req.id.slice(7)).fraction;
     case 'quran': { const w = wirdToday(day); return Math.min(1, w.read / Math.max(1, w.target)); }
     case 'habit': return habitScore(day, req.id) ?? 0;
     default: return 0;
@@ -80,16 +81,15 @@ function okOf(req, day, score) {
 }
 
 export function liveVerdict(day) {
-  let sw = 0, ss = 0;
   const items = dailyRequirements().map((r) => {
     const score = scoreOf(r, day);
     const ok = okOf(r, day, score);
-    sw += WEIGHT[r.imp]; ss += WEIGHT[r.imp] * score;
-    return { id: r.id, name: r.name, icon: r.icon, kind: r.kind, imp: r.imp, score, ok, detail: r.kind === 'prayers' ? `${prayersDone(day)} من 5` : null };
+    const h = r.kind === 'habit' && store.state.habits.find(x => x.id === r.id);
+    return { ...r, score, ok, detail: r.kind === 'prayers' ? `${prayersDone(day)} من 5` : null,
+      ...(h ? { rule: { limit: h.limit, direction: h.direction } } : {}),
+      ...(r.kind === 'quran' ? { target: wirdToday(day).target } : {}) };
   });
-  const pct = sw ? ss / sw : 1;
-  const essentialOk = items.every((x) => x.imp !== 'essential' || x.ok);
-  return { v: essentialOk && pct >= passThreshold() - 1e-9 ? 'done' : 'broken', items, pct };
+  return dayResult(items, passThreshold());
 }
 
 function frozen(day) {
@@ -97,7 +97,7 @@ function frozen(day) {
   const e = store.state.commitLog?.[day];
   if (e?.verdict?.v && (!e.verdict.cid || e.verdict.cid === c.id)) return e.verdict;
   const lv = liveVerdict(day);
-  const verdict = { v: lv.v, items: lv.items, pct: lv.pct, at: Date.now(), cid: c.id };
+  const verdict = { ...lv, at: Date.now(), cid: c.id };
   store.update((s) => { s.commitLog[day] = s.commitLog[day] || { checks: {}, values: {}, scores: {} }; s.commitLog[day].verdict = verdict; }, { silent: true });
   return verdict;
 }
@@ -118,12 +118,15 @@ export function verdictPct(d) {
   const it = d.items || [];
   return it.length ? it.filter((x) => x.ok).length / it.length : 1;
 }
-// تصحيح يوم ماضٍ: نشيل حكمه المحفوظ فيتحسب من جديد
-// (مش صامت: الشاشات المفتوحة بترسم حالها من جديد بالحكم الجديد، وإلا بيضل الرقم القديم ظاهر)
-export function invalidateDay(day) {
-  store.update((s) => {
-    if (s.commitLog[day]?.verdict) delete s.commitLog[day].verdict;
-    if (s.commitment?.weeks) for (const k of Object.keys(s.commitment.weeks)) if (s.commitment.weeks[k].end >= day) delete s.commitment.weeks[k];
+// للأيام القديمة بلا حكم محفوظ، ثبّت الشروط أولاً. تصحيح الشرط لا يمحو تاريخ الأسبوع.
+export function invalidateDay(day, id) {
+  if (!inCommitment(day) || day >= logicalToday()) return;
+  const old = store.state.commitLog[day]?.verdict;
+  if (old?.cid && old.cid !== store.state.commitment.id) return;
+  if (!old) frozen(day);
+  store.update(s => {
+    if (id) correctDay(s, day, [id], logicalToday());
+    else if (!old) settleDay(s, day, logicalToday());
   });
 }
 export function setExplicit(day, id, ok) {
@@ -133,7 +136,7 @@ export function setExplicit(day, id, ok) {
     if (ok === null) delete s.commitLog[day].checks[id]; else s.commitLog[day].checks[id] = ok;
     if (s.commitLog[day].scores) delete s.commitLog[day].scores[id];
   });
-  if (day < logicalToday()) invalidateDay(day);
+  if (day < logicalToday()) invalidateDay(day, id);
 }
 
 /* ---------- الحصص الأسبوعية ---------- */
@@ -141,7 +144,7 @@ export function setExplicit(day, id, ok) {
 export function weeklyRequirements() {
   const s = store.state;
   const out = [];
-  const lib = [['subject', s.subjects], ['book', s.books], ['series', s.series]];
+  const lib = [['subject', s.subjects.filter(x=>!x.archived)], ['book', s.books], ['series', s.series]];
   for (const [kind, list] of lib) for (const it of list || []) if (it.core && it.rhythm?.type === 'quota') out.push({ id: it.id, name: it.name, kind, perWeek: it.rhythm.perWeek || 3, imp: it.level === 'secondary' ? 'secondary' : 'essential' });
   for (const h of activeHabits()) if (h.core && h.rhythm?.type === 'weekly') out.push({ id: h.id, name: h.name, kind: 'habit', perWeek: h.rhythm.times || 3, imp: h.level === 'secondary' ? 'secondary' : 'essential' });
   return out;
@@ -242,23 +245,11 @@ export function closeDays(today = logicalToday()) {
   const c = store.state.commitment;
   if (!c?.active) return;
   const floor = addDays(today, -40);
-  // النقاط والعقوبات من يوم ما بلّشت تستعمل هالنسخة بس — مش بأثر رجعي
-  const since = store.state.settings.appStartDay || today;
   let d = c.startDate < floor ? floor : c.startDate;
   for (; d < today; d = addDays(d, 1)) {
-    const v = frozen(d);
     if (c.closed?.[d]) continue;
-    if (d < since) { store.update((s) => { s.commitment.closed = s.commitment.closed || {}; s.commitment.closed[d] = v.v; }, { silent: true }); continue; }
-    if (v.v === 'done') award(`fullday:${d}`, POINTS.fullDay, 'يوم تعهّد كامل', d);
-    else {
-      award(`penalty:${d}`, -15, 'يوم تعهّد ناقص', d);
-      const pens = store.state.rewards.penalties || [];
-      if (pens.length) {
-        const pick = pens[(Object.keys(c.closed || {}).length) % pens.length];
-        store.update((s) => { s.tasks.push({ id: uid('t'), title: `عقوبة: ${pick.title}`, notes: `لأنّ يوم ${d} ما كمل`, date: today, time: null, period: null, due: null, recur: null, recurEnd: null, done: false, doneAt: null, log: {}, skip: {}, checklist: [], remind: null, priority: 1, tag: 'general', link: { kind: 'penalty', day: d }, estimate: 0, spent: 0, goalId: null, createdAt: Date.now() }); }, { silent: true });
-      }
-    }
-    store.update((s) => { s.commitment.closed = s.commitment.closed || {}; s.commitment.closed[d] = v.v; }, { silent: true });
+    frozen(d);
+    store.update(s => settleDay(s, d, today), { silent: true });
   }
 }
 export { revoke };

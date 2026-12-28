@@ -2,31 +2,26 @@
 import { store, uid } from './store.js';
 import { award, revoke, POINTS } from './rewards.js';
 import { PRAYERS, logicalToday } from './prayer.js';
-import { ADHKAR_LISTS, ADHKAR_ORDER } from './data/adhkar.js';
+export * from './adhkar.js';
 import { TOTAL_PAGES } from './data/quran-meta.js';
 import { addDays, daysBetween } from './dates.js';
-import { onPrayerChange } from './fasting.js';
+import { changePrayer } from './qada.js';
+import { correctDay, prayed } from './settlement.js';
 
 /* ---------- الصلوات ---------- */
 export const PRAYER_STATUS = {
   jamaah: { label: 'جماعة', short: 'جماعة', tint: 'mint', pts: POINTS.prayerJamaah },
   ontime: { label: 'بوقتها', short: 'بوقتها', tint: 'sky', pts: POINTS.prayer },
   late: { label: 'متأخرة', short: 'متأخرة', tint: 'amber', pts: 1 },
+  qada: { label: 'قُضيت', short: 'قُضيت', tint: 'amber', pts: 0 },
+  sunnah: { label: 'بوقتها', short: 'بوقتها', tint: 'sky', pts: POINTS.prayer },
   missed: { label: 'فاتتني', short: 'فاتت', tint: 'coral', pts: 0 },
 };
 export const prayerOn = (day, key) => store.state.prayers.log?.[day]?.[key] || null;
 // بترجع 'added' إذا الفايتة انضافت للقضاء لحالها، أو 'removed' إذا انشالت منه
 export function setPrayer(day, key, status) {
-  const prev = prayerOn(day, key);
-  store.update((s) => {
-    s.prayers.log[day] = s.prayers.log[day] || {};
-    if (status) s.prayers.log[day][key] = status; else delete s.prayers.log[day][key];
-  });
-  const k = `prayer:${day}:${key}`;
-  revoke(k);
-  const st = PRAYER_STATUS[status === 'sunnah' ? 'ontime' : status];
-  if (st?.pts) award(k, st.pts, `صلاة ${key}`, day);
-  return onPrayerChange(day, key, prev, status || null);
+  if (status === 'qada') return null;
+  return store.update(s => changePrayer(s, day, key, status || null, logicalToday()));
 }
 export function prayerSunnah(day, key) { return Boolean(store.state.prayers.log?.[day]?.[`${key}_s`]); }
 export function toggleSunnah(day, key) {
@@ -35,49 +30,8 @@ export function toggleSunnah(day, key) {
     s.prayers.log[day][`${key}_s`] = !s.prayers.log[day][`${key}_s`];
   });
 }
-const PRAYED = new Set(['jamaah', 'ontime', 'late', 'sunnah']);
 export function prayersDone(day) {
-  return PRAYERS.filter((k) => PRAYED.has(prayerOn(day, k))).length;
-}
-
-/* ---------- الأذكار ---------- */
-export function adhkarSettings(id) {
-  const st = store.state.adhkar.lists?.[id] || {};
-  const def = { enabled: id === 'morning' || id === 'evening' || id === 'sleep', core: false };
-  return { ...def, ...st };
-}
-export function adhkarList(id) {
-  const base = ADHKAR_LISTS[id];
-  if (!base) {
-    const c = (store.state.adhkar.custom || []).find((x) => x.id === id);
-    return c ? { ...c, custom: true } : null;
-  }
-  const edits = store.state.adhkar.edits?.[id] || {};
-  const items = base.items.filter((x) => !edits.hidden?.includes(x.id)).map((x) => ({ ...x, count: edits.counts?.[x.id] ?? x.count }))
-    .concat(edits.extra || []);
-  return { ...base, items, image: adhkarSettings(id).image || null };
-}
-export function allAdhkarLists() {
-  return [...ADHKAR_ORDER.map((id) => adhkarList(id)), ...(store.state.adhkar.custom || []).map((c) => ({ ...c, custom: true }))];
-}
-export const adhkarDone = (day, id) => Boolean(store.state.adhkar.log?.[day]?.[id]?.done);
-export function setAdhkarDone(day, id, done = true) {
-  store.update((s) => {
-    s.adhkar.log[day] = s.adhkar.log[day] || {};
-    if (done) s.adhkar.log[day][id] = { done: true, at: Date.now() };
-    else delete s.adhkar.log[day][id];
-  });
-  const k = `adhkar:${day}:${id}`;
-  if (done) award(k, POINTS.adhkar, adhkarList(id)?.name || 'أذكار', day); else revoke(k);
-}
-// تقدّم جلسة الأذكار الجارية (بيرجع لنفس المكان لو طلعت)
-const SESSION_KEY = 'manz:adhkarSession';
-export function loadAdhkarSession(day, id) {
-  try { const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); if (s && s.day === day && s.id === id) return s.counts || {}; } catch { /* */ }
-  return {};
-}
-export function saveAdhkarSession(day, id, counts) {
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ day, id, counts })); } catch { /* */ }
+  return PRAYERS.filter((k) => prayed(prayerOn(day, k))).length;
 }
 
 /* ---------- القرآن ---------- */
@@ -104,6 +58,7 @@ export function readQuranTo(day, toPage) {
       q.currentStart = addDays(day, 1);
     }
     if (!q.currentStart) q.currentStart = day;
+    correctDay(s, day, ['quran'], logicalToday(), { replaceCheck:true });
   });
   award(`quran:${day}:${toPage}`, pages * POINTS.quranPage, `قرآن ${pages} صفحة`, day);
   if (finished) rollPlan(day);
@@ -118,6 +73,7 @@ export function unreadQuran(day, pages, toPage) {
     l.pages = Math.max(0, (l.pages || 0) - pages);
     if (!l.pages) delete q.log[day]; else l.to = toPage - pages;
     q.page = Math.max(1, toPage - pages + 1);
+    correctDay(s, day, ['quran'], logicalToday(), { replaceCheck:true });
   });
   revoke(`quran:${day}:${toPage}`);
 }
@@ -128,6 +84,7 @@ export function undoQuranDay(day) {
   store.update((s) => {
     s.quran.page = Math.max(1, (s.quran.page || 1) - log.pages);
     delete s.quran.log[day];
+    correctDay(s, day, ['quran'], logicalToday(), { replaceCheck:true });
   });
   for (const e of [...store.state.rewards.ledger]) if (e.k.startsWith(`quran:${day}:`)) revoke(e.k);
 }

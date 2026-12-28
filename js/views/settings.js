@@ -1,6 +1,6 @@
 // الإعدادات: الصلاة والموقع، النوبات، التنبيهات، يوتيوب، والنسخ الاحتياطي
 import { h, icon, badge, fill, openSheet, toast, haptic, chips, toggleRow, confirmSheet, openDatePicker, openTimePicker, openPicker, stepper } from '../ui.js';
-import { store, backupPayload, isBackup, listSnapshots, saveManualSnapshot, APP_VERSION } from '../store.js';
+import { store, backupPayload, isBackup, listSnapshots, APP_VERSION } from '../store.js';
 import { PRAYER_METHODS, PRAYER_NAMES, adhanFor, locate, clearPrayerCache, logicalToday, hasLocation } from '../prayer.js';
 import { shortDate, time12, calendarToday, WEEKDAYS, parseISO, addDays } from '../dates.js';
 import { shiftSummary, SHIFT_NAMES, startFromLeave, firstWorkFromLeave } from '../shifts.js';
@@ -17,6 +17,8 @@ import { isAdminNow } from '../stats.js';
 import { resetTips } from './tips.js';
 import { nameError, cleanName } from '../names.js';
 import { openPrivacy } from './privacy.js';
+import { snapSummary } from './recovery.js';
+import { mergeRows, openMergeReview } from './merge.js';
 
 export function renderSettings(ctx) {
   const s = store.state.settings;
@@ -98,13 +100,14 @@ export function renderSettings(ctx) {
           h('span', { class: 'field-hint' }, 'بدونه منجيب القوائم من خوادم عامة (أحياناً بتتعطّل). المفتاح مجاني من Google Cloud Console ← APIs ← YouTube Data API v3 ← Credentials.')))),
 
     secTitle('المزامنة مع جوجل درايف', { ic: 'cloud' }),
-    driveSection(ctx),
+    store.state.mergeReview ? h('div', { class:'group row-note' }, 'المزامنة متوقفة حتى تراجع الدمج أدناه.') : driveSection(ctx),
 
     secTitle('النسخ الاحتياطي', { ic: 'shield' }),
     h('div', { class: 'group rows' },
+      mergeRows(),
       h('div', { class: 'row-note' }, s.lastBackupAt ? `آخر نسخة ملف: ${new Date(s.lastBackupAt).toLocaleDateString('ar-SY')}` : 'ما حفظت نسخة ملف بعد. بياناتك على هالجهاز بس — احفظ نسخة كل فترة.'),
       h('button', { type: 'button', class: 'row', onclick: exportBackup }, h('span', { class: 'row-ic' }, icon('download', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'احفظ نسخة كملف'), h('span', { class: 'row-sub' }, 'خليها بدرايف أو أرسلها لحالك'))),
-      h('button', { type: 'button', class: 'row', onclick: importBackup }, h('span', { class: 'row-ic' }, icon('upload', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'استرجع من ملف'), h('span', { class: 'row-sub' }, 'بيقبل نسخ التطبيق القديم كمان'))),
+      h('button', { type: 'button', class: 'row', onclick: importBackup }, h('span', { class: 'row-ic' }, icon('upload', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'استرجع من ملف'), h('span', { class: 'row-sub' }, 'يستبدل البيانات كاملة بعد حفظ لقطة. لجمع الأيام اختر «قارن وادمج نسخة».'))),
       h('button', { type: 'button', class: 'row', onclick: openSnapshots }, h('span', { class: 'row-ic' }, icon('refresh', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'نسخ تلقائية على الجهاز'), h('span', { class: 'row-sub' }, 'لقطة كل يوم (آخر 10) للرجوع عن أي خطأ')), icon('chevL', 18))),
     h('p', { class: 'footer' }, `تطبيقي ${APP_VERSION}`));
 }
@@ -150,7 +153,11 @@ function driveSection(ctx) {
       h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, c.email || 'مربوط بجوجل درايف'), h('span', { class: 'row-sub' }, c.busy ? 'عم نرفع…' : `آخر رفع: ${agoText(c.lastSync)}`)),
       driveStale() ? h('span', { class: 'pill warn' }, 'متأخرة') : h('span', { class: 'pill good' }, 'مربوط')),
     c.fromV1 ? h('div', { class: 'row-note' }, 'كنت رابط درايف بالنسخة القديمة. اضغط «ارفع هلّق» مرة وحدة لتصير نسختك الجديدة بدرايف.') : null,
-    h('button', { type: 'button', class: 'row', onclick: async () => { try { toast('عم نرفع لدرايف…'); await syncNow({ silent: false }); toast('انحفظت نسختك بدرايف', { kind: 'ok' }); ctx.refresh(); } catch (e) { fail(e); } } },
+    c.remoteReview ? h('div', { class: 'row-note' }, 'في نسخة سابقة بدرايف. الرفع التلقائي متوقّف. استخدم «قارن وادمج نسخة» لتراجع الأيام قبل الرفع.') : null,
+    h('button', { type: 'button', class: 'row', onclick: async () => {
+      if (c.remoteReview && !await confirmSheet('استبدال نسخة درايف', 'الرفع بيستبدل النسخة الموجودة بدرايف. إذا فيها أيام بدك تسترجعها، ألغِ واختر «قارن وادمج نسخة».', 'استبدال')) return;
+      try { toast('عم نرفع لدرايف…'); await syncNow({ silent: false }); toast('انحفظت نسختك بدرايف', { kind: 'ok' }); ctx.refresh(); } catch (e) { fail(e); }
+    } },
       h('span', { class: 'row-ic' }, icon('upload', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'ارفع هلّق'))),
     h('button', { type: 'button', class: 'row', onclick: async () => {
       try { toast('عم نجيب النسخة من درايف…'); const r = await peekRemote(); if (!r) { toast('ما في نسخة بدرايف لسّا.'); return; } offerRestore(r, ctx); } catch (e) { fail(e); }
@@ -165,7 +172,7 @@ async function offerRestore(remote, ctx) {
   const when = remote.modified ? new Date(remote.modified).toLocaleString('ar-SY') : '';
   const msg = `${remote.legacy ? 'نسخة من التطبيق القديم' : 'نسخة'} بتاريخ ${when}\n${remote.summary}\nبتحلّ محل بياناتك على هالجهاز (منحفظ لقطة من وضعك الحالي قبل).`;
   if (!(await confirmSheet('رجّع من درايف', msg, 'رجّع'))) return;
-  await applyRemote(remote);
+  try { await applyRemote(remote); } catch (e) { toast(driveError(e), { kind: 'warn' }); return; }
   toast('رجعت بياناتك من درايف', { kind: 'ok' });
   ctx.refresh();
 }
@@ -196,7 +203,13 @@ function exportBackup() {
     toast('انحفظت النسخة بالتنزيلات');
   } catch { toast('ما قدرنا نحفظ الملف.', { kind: 'warn' }); }
 }
+async function restoreBackup(data, snapshot) {
+  const ok = await store.replaceAll(data, { snapshot });
+  if (!ok) toast('ما قدرنا نحفظ اللقطة أو النسخة المسترجعة. ما بدّلنا بياناتك.', { kind: 'warn' });
+  return ok;
+}
 function importBackup() {
+  if (store.state.mergeReview) return openMergeReview();
   const inp = h('input', { type: 'file', accept: 'application/json,.json,text/plain', style: { display: 'none' } });
   inp.addEventListener('change', () => {
     const f = inp.files?.[0]; inp.remove();
@@ -210,23 +223,22 @@ function importBackup() {
       else if (isLegacyBackup(p)) next = fromLegacy(p);
       if (!next) { toast('الملف مش نسخة من هالتطبيق.', { kind: 'warn' }); return; }
       if (!(await confirmSheet('استرجاع', 'بتحلّ محل بياناتك الحالية. منحفظ لقطة من وضعك الحالي قبل، فيك ترجعلها.', 'استرجع'))) return;
-      await saveManualSnapshot('قبل الاسترجاع');
-      store.replaceAll(next);
-      toast('رجعت بياناتك');
+      if (await restoreBackup(next, 'قبل الاسترجاع')) toast('رجعت بياناتك');
     };
     r.readAsText(f, 'utf-8');
   });
   document.body.append(inp); inp.click();
 }
 async function openSnapshots() {
-  const list = await listSnapshots();
+  if (store.state.mergeReview) return openMergeReview();
+  const list = await listSnapshots().catch(() => null);
+  if (!list) { toast('ما قدرنا نقرأ اللقطات. جرّب كمان.', { kind: 'warn' }); return; }
   openSheet('النسخ التلقائية', (body, close) => {
     fill(body, [
       list.length ? h('div', { class: 'rows sheet-rows' }, list.map((sn) => h('button', { type: 'button', class: 'row', onclick: async () => {
         if (!(await confirmSheet('استرجاع لقطة', `ترجع لوضع ${sn.manual ? sn.day : `بداية يوم ${shortDate(sn.day)}`}؟`, 'استرجع'))) return;
-        await saveManualSnapshot('قبل استرجاع لقطة');
-        store.replaceAll(sn.data); close(); toast('رجعت للّقطة');
-      } }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, sn.manual ? sn.day : `بداية ${shortDate(sn.day)}`), h('span', { class: 'row-sub' }, `${sn.data?.tasks?.length || 0} مهمة — ${new Date(sn.at).toLocaleString('ar-SY')}`)), icon('refresh', 18)))) : h('p', { class: 'muted' }, 'أول لقطة بتنحفظ مع بداية يومك.'),
+        if (await restoreBackup(sn.data, 'قبل استرجاع لقطة')) { close(); toast('رجعت للّقطة'); }
+      } }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, sn.manual ? sn.day : `بداية ${shortDate(sn.day)}`), h('span', { class: 'row-sub' }, `${snapSummary(sn.data)} — انحفظت ${new Date(sn.at).toLocaleString('ar-SY')}`)), icon('refresh', 18)))) : h('p', { class: 'muted' }, 'أول لقطة بتنحفظ مع بداية يومك.'),
     ]);
   });
 }

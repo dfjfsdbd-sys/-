@@ -1,3 +1,7 @@
+import { active,examTime,examState,preparing,byDate,subjectFor } from './academics.js';
+import { busyBlocks,sleepTimes } from './sleep.js';
+import { periodsFor } from './prayer.js';
+import { parseISO,toMin,time12 } from './dates.js';
 // اقتراحات للفراغ: من مكتبتك، مرتّبة حسب الأهم (المذاكرة القريبة، الحفظ، السلاسل، الكتب، التمرين، الورد)
 import { store } from './store.js';
 import { daysBetween, inDaysText, countText } from './dates.js';
@@ -12,7 +16,66 @@ import { PRAYER_NAMES } from './prayer.js';
 
 const EXAM_NAMES = { quiz: 'المذاكرة', final: 'الامتحان', practical: 'العملي', pop: 'الكويز', oral: 'الشفهي' };
 
-export function suggestionsFor(day) {
+// أول فراغ متصل بعد استبعاد الطريق والعمل والمواعيد.
+export function studyWindow(day,k,from,budget){
+  const s=store.state,period=periodsFor(day)[k];
+  let start=Math.max(period.from,from??period.from),end=period.to;
+  if(k==='isha'&&sleepTimes(day).bed>start)end=Math.min(end,sleepTimes(day).bed);
+  const blocks=busyBlocks(day);
+  for(const e of [...s.exams,...s.assignments]){
+    if(e.date!==day||!e.time||!active(s,e)||['sent','cancelled','absent','taken'].includes(e.status)||e.grade!=null)continue;
+    const t=toMin(e.time),travel=subjectFor(s,e)?.course?.travel||0;
+    blocks.push({from:t-travel,to:t+(e.duration||0)});
+  }
+  for(const task of tasksOn(day))if(task.time&&!task.done)blocks.push({from:toMin(task.time),to:toMin(task.time)+Math.max(1,task.estimate||0)});
+  for(const b of blocks.sort((a,b)=>a.from-b.from)){
+    if(b.to<=start)continue;
+    if(b.from-start>=5){end=Math.min(end,b.from);break}
+    start=Math.max(start,b.to);
+  }
+  const date=parseISO(day);date.setHours(0,start,0,0);
+  return {start:date.getTime(),minutes:Math.max(0,Math.min(budget,end-start)),later:start>(from??period.from)};
+}
+export function studySuggestions(s,day,minutes,start,planned=new Set()){
+  if(minutes<5)return [];
+  const exams=s.exams.filter(e=>preparing(s,e,start)).sort(byDate);
+  const nearby=exams.filter(e=>daysBetween(day,e.date)<=10);
+  const candidates=[],seen=new Set(planned);
+  function add(sj,l,e){
+    if(!l||seen.has(l.id))return;
+    const available=e?Math.min(minutes,Math.floor((examTime(e)-start)/60000)-(sj.course?.travel||0)):minutes;
+    if(available<5)return;
+    const review=!e;
+    const target=review?20:Math.max(5,Math.ceil((l.estimate||l.minutes||45)*(l.mastery>=50?0.65:1))-(l.resumeMinutes||0));
+    const est=Math.min(target,available,45),questions=est>=20?5:0;
+    const verb=review?'راجع':l.resumeMinutes||l.mastery?'كمّل':'ادرس';
+    const title=verb+' '+sj.name+' · '+l.title;
+    const why=review?'مراجعة بعد الاختبارات':(EXAM_NAMES[e.kind]||'اختبار')+' '+inDaysText(daysBetween(day,e.date))+(e.time?' · '+time12(e.time):'');
+    const key='l:'+l.id;
+    const sub=(est-questions)+' د '+(review?'مراجعة':'دراسة')+(questions?' + 5 د أسئلة':'');
+    const task={title,tag:'study',estimate:est,studyBlock:{examId:e?.id||null,questions,review},link:makeLink('study',sj.id,l.id)};
+    candidates.push({key,kind:'study',title,sub,why,est,task,c:tintHex(sj.color||'sky'),ic:sj.icon||'grad'});
+    seen.add(l.id);
+  }
+  const difficulty=sj=>({hard:2,normal:1,easy:0})[sj.course?.difficulty]??1;
+  const subject=e=>subjectFor(s,e);
+  const rank=l=>l.resumeMinutes?2:l.mastery>0?1:0;
+  for(const e of nearby.sort((a,b)=>byDate(a,b)||difficulty(subject(b))-difficulty(subject(a)))){
+    const sj=subject(e);
+    const pending=sj.lectures.filter(l=>e.lectureIds?.includes(l.id)&&(l.mastery||0)<75).sort((a,b)=>rank(b)-rank(a));
+    for(const l of pending)add(sj,l,e);
+  }
+  if(!exams.length && !s.exams.some(e=>active(s,e)&&examState(e,start)==='running')){
+    const review=[];
+    for(const e of s.exams.filter(e=>active(s,e)&&['graded','pending'].includes(examState(e,start)))){
+      for(const l of subject(e).lectures)if(e.lectureIds?.includes(l.id)&&l.last!==day)review.push([subject(e),l]);
+    }
+    review.sort((a,b)=>(a[1].mastery||0)-(b[1].mastery||0)||difficulty(b[0])-difficulty(a[0]));
+    for(const [sj,l] of review)add(sj,l,null);
+  }
+  return candidates.filter(x=>(s.settings.studyLater?.[x.key]||0)<=Date.now());
+}
+export function suggestionsFor(day,minutes=45,start=Date.now()) {
   const s = store.state;
   const out = [];
   const planned = new Set(s.tasks.filter((t) => t.link?.unitId && !t.done && (!t.date || t.date >= day)).map((t) => t.link.unitId));
@@ -27,15 +90,9 @@ export function suggestionsFor(day) {
     const title = picks.length === 1 ? `قضاء صلاة ${names[0]}` : names.length === 1 ? `قضاء صلاتين ${names[0]}` : `قضاء صلاتين: ${names.join(' و')}`;
     out.push({ key: 'qada', c: '#f08a8a', ic: 'rotate-left', title, sub: `عليك ${countText(qTotal, ['صلاة', 'صلاتين', 'صلوات', 'صلاة'])} · ${picks.length * 5} د`, est: picks.length * 5, go: 'qada' });
   }
-  // 1. مذاكرات خلال 10 أيام: أول محاضرة مش جاهزة
-  const exams = (s.exams || []).filter((e) => e.date >= day && daysBetween(day, e.date) <= 10).sort((a, b) => a.date.localeCompare(b.date));
-  for (const e of exams) {
-    const sj = s.subjects.find((x) => x.id === e.subjectId);
-    const l = (sj?.lectures || []).find((x) => e.lectureIds?.includes(x.id) && (x.mastery || 0) < 75 && !planned.has(x.id));
-    if (!l) continue;
-    out.push({ key: `l:${l.id}`, c: tintHex(sj.color || 'sky'), ic: sj.icon || 'grad', title: `${sj.name}: ${l.title}`, sub: `محاضرة · ${l.estimate || 45} د`, why: `${EXAM_NAMES[e.kind] || 'الامتحان'} ${inDaysText(daysBetween(day, e.date))}`, est: l.estimate || 45, task: { title: `${sj.name}: ${l.title}`, tag: 'study', link: makeLink('study', sj.id, l.id), estimate: l.estimate || 45 } });
-    planned.add(l.id);
-  }
+  const study=studySuggestions(s,day,minutes,start,planned);
+  out.unshift(...study.filter(x=>!x.task.studyBlock.review));
+  out.push(...study.filter(x=>x.task.studyBlock.review));
   // 2. الحفظ المستحق
   const hz = hifzToday(day);
   if (hz && !hz.done) {
@@ -43,7 +100,7 @@ export function suggestionsFor(day) {
     if (pages?.length) out.push({ key: 'hifz', c: '#35b791', ic: 'brain', title: !hz.log.new && hz.portion ? 'الحفظ الجديد' : 'مراجعة الحفظ', sub: `${pagesLabel(pages).names} · ${!hz.log.new && hz.portion ? 20 : 10} د`, est: !hz.log.new && hz.portion ? 20 : 10, go: '#/tracks/hifz' });
   }
   // 3. فقه النفس والسلاسل: الحلقة الجاية
-  for (const x of (s.series || []).sort((a, b) => (a.kind === 'self' ? -1 : 0) - (b.kind === 'self' ? -1 : 0))) {
+  for (const x of [...(s.series || [])].sort((a, b) => (a.kind === 'self' ? -1 : 0) - (b.kind === 'self' ? -1 : 0))) {
     const ep = (x.episodes || []).find((e) => !e.done && !e.listenOnly && !planned.has(e.id));
     if (!ep || out.filter((o) => o.kind === 'series').length >= 2) continue;
     const mins = ep.duration ? Math.max(10, Math.round(ep.duration / 60)) : 30;

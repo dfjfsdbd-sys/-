@@ -72,8 +72,9 @@ window.addEventListener('popstate', () => {
     if (!skipPops) for (; pendingPush > 0; pendingPush -= 1) history.pushState({ sheet: true }, '');
     return;
   }
-  const top = stack.pop();
-  if (top) top.destroy();
+  const top = stack.at(-1);
+  if (top?.guard) { pushEntry(); top.dismiss(); return; }
+  if (top) stack.pop().destroy();
 });
 function pushEntry() { if (skipPops > 0) pendingPush += 1; else history.pushState({ sheet: true }, ''); }
 function releaseEntries(n) {
@@ -110,13 +111,13 @@ function revealFocused(delay = 350) {
 }
 document.addEventListener('focusin', () => revealFocused(350));
 
-export function openSheet(title, build, { onClose, tall = false, full = false, cls = '' } = {}) {
+export function openSheet(title, build, { onClose, tall = false, full = false, cls = '', guard, nested = false } = {}) {
   // ما منفتح نافذتين فوق بعض إلا إذا التانية انطلبت من جوّا الأولى (متل اختيار تاريخ من نافذة مهمة).
   // ضغطة جاية من الصفحة اللي ورا (أو ضغطتين ورا بعض) بتسكّر القديمة وبتحط الجديدة مكانها.
   const ev = window.event;
   const path = ev?.composedPath?.() || [];
   const fromSheet = path.some((n) => n?.classList?.contains('sheet')) || Boolean(ev?.target?.closest?.('.sheet'));
-  if (stack.length && !fromSheet) {
+  if (stack.length && !fromSheet && !nested) {
     const n = stack.length;
     for (const e of stack.splice(0).reverse()) e.destroy();
     releaseEntries(n);
@@ -131,6 +132,7 @@ export function openSheet(title, build, { onClose, tall = false, full = false, c
   const prevFocus = document.activeElement;
 
   const entry = {
+    guard, dismiss,
     destroy() {
       panel.classList.remove('open');
       panel.style.transform = '';
@@ -150,7 +152,11 @@ export function openSheet(title, build, { onClose, tall = false, full = false, c
     for (const e of removed.reverse()) e.destroy();
     releaseEntries(removed.length);
   }
-  function onKey(e) { if (e.key === 'Escape' && stack[stack.length - 1] === entry) close(); }
+  function dismiss() {
+    panel.style.transform = '';
+    if (guard) guard(close); else close();
+  }
+  function onKey(e) { if (e.key === 'Escape' && stack.at(-1) === entry) dismiss(); }
 
   let startY = null, lastY = 0, lastT = 0, velocity = 0;
   const onDown = (e) => {
@@ -172,7 +178,7 @@ export function openSheet(title, build, { onClose, tall = false, full = false, c
     const dy = Math.max(0, e.clientY - startY);
     startY = null;
     panel.classList.remove('dragging');
-    if (dy > 120 || (dy > 40 && velocity > 0.6)) { haptic('tap'); close(); } else panel.style.transform = '';
+    if (dy > 120 || (dy > 40 && velocity > 0.6)) { haptic('tap'); dismiss(); } else panel.style.transform = '';
   };
   for (const el of [grip, head].filter(Boolean)) el.addEventListener('pointerdown', onDown);
   panel.addEventListener('pointermove', onMove);
@@ -209,13 +215,13 @@ export function openSheet(title, build, { onClose, tall = false, full = false, c
       if (!tDrag) return;
       tDrag = false;
       panel.classList.remove('dragging');
-      if (dy > 120 || (dy > 40 && tVel > 0.6)) { haptic('tap'); close(); } else panel.style.transform = '';
+      if (dy > 120 || (dy > 40 && tVel > 0.6)) { haptic('tap'); dismiss(); } else panel.style.transform = '';
     };
     panel.addEventListener('touchend', tEnd);
     panel.addEventListener('touchcancel', tEnd);
   }
 
-  backdrop.addEventListener('click', close);
+  backdrop.addEventListener('click', dismiss);
   document.addEventListener('keydown', onKey);
   stack.push(entry);
   pushEntry();
@@ -239,7 +245,7 @@ export function confirmSheet(title, message, okLabel = 'تأكيد', { danger = 
         h('div', { class: 'two' },
           h('button', { class: 'btn secondary', type: 'button', onclick: () => close() }, 'إلغاء'),
           h('button', { class: danger ? 'btn danger-solid' : 'btn', type: 'button', onclick: () => { result = true; close(); } }, okLabel)));
-    }, { onClose: () => resolve(result) });
+    }, { nested:true, onClose: () => resolve(result) });
   });
 }
 

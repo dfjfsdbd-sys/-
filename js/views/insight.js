@@ -1,10 +1,11 @@
+import { preparing } from '../academics.js';
 // «وين مقصّر هالأسبوع» والمجالات: من سجلّك الحقيقي، مع مقارنة بنفس الأيام من الأسبوع الماضي
 import { h, icon, bar, toast } from '../ui.js';
 import { store } from '../store.js';
 import { PRAYERS, PRAYER_NAMES, adhanFor, nowMinOfLogical } from '../prayer.js';
 import { addDays, weekStartOf, toMin, daysText, countText, inDaysText, daysBetween } from '../dates.js';
 import { tasksOn, isDoneOn } from '../tasks.js';
-import { prayerOn, pagesReadOn, adhkarDone, adhkarSettings, allAdhkarLists, wirdToday } from '../worship.js';
+import { prayerOn, pagesReadOn, adhkarDone, adhkarProgress, adhkarSettings, allAdhkarLists, wirdToday } from '../worship.js';
 import { activeHabits, habitScore, passThreshold } from '../habits.js';
 import { shiftOn } from '../shifts.js';
 import { muhasabaDone, openMuhasaba } from './muhasaba.js';
@@ -60,8 +61,13 @@ function areaOn(a, days, today) {
     sub = `${done} من ${total} ص`;
   } else if (a.key === 'adhkar') {
     const lists = allAdhkarLists().filter((l) => adhkarSettings(l.id).enabled);
-    for (const d of days) for (const l of lists) { total += 1; if (adhkarDone(d, l.id)) done += 1; }
-    sub = `${done} من ${total}`;
+    let partial=0, complete=0;
+    for(const d of days)for(const l of lists){
+      const pr=adhkarProgress(d,l.id);
+      total++;done+=pr.fraction;
+      if(pr.done)complete++;else if(pr.started)partial++;
+    }
+    sub=complete+' من '+total+' · جزئي '+partial;
   } else if (a.tags) {
     for (const d of days) for (const t of tasksOn(d)) if (a.tags.includes(t.tag)) { total += 1; if (isDoneOn(t, d)) done += 1; }
     sub = `${done} من ${total}`;
@@ -116,6 +122,7 @@ export function weakTop(today) {
   // مذاكرة قريبة وفيها محاضرات ما خلصت — واللي انوزّعت كمهام على أيامك ما عادت تقصير
   const planned = plannedUnits();
   for (const e of s.exams || []) {
+    if(!preparing(s,e))continue;
     const n = daysBetween(today, e.date);
     if (n < 0 || n > 10) continue;
     const sj = s.subjects.find((x) => x.id === e.subjectId);

@@ -1,3 +1,4 @@
+import { scheduled,cancelled,active } from './academics.js';
 // الأحداث: شي بيصير بيوم (موعد، مناسبة، سفر…) — مش مهمة بتنعمل. بتبين بالشهر والسنة وبالمهام.
 // الامتحانات (من الدراسة) بتنضم كأحداث كمان.
 import { store, uid } from './store.js';
@@ -35,7 +36,7 @@ export function eventsOn(day) {
     if (e.date && day >= e.date && day <= end) out.push({ ...e, span: end !== e.date, first: day === e.date, last: day === end, source: 'event' });
   }
   for (const x of store.state.exams || []) {
-    if (x.date !== day) continue;
+    if (x.date !== day || cancelled(x) || !active(store.state,x)) continue;
     const sub = store.state.subjects.find((s) => s.id === x.subjectId);
     out.push({ id: x.id, kind: 'exam', title: `${EXAM_LABEL[x.kind] || 'امتحان'}: ${sub?.name || ''}`.trim(), date: x.date, time: x.time || null, source: 'exam', final: x.kind === 'final' });
   }
@@ -73,9 +74,9 @@ export function bigEvents(today, horizonDays = 365) {
   const out = [];
   for (const e of store.state.events || []) if (e.date >= today && e.date <= until && ['occasion', 'trip', 'appt', 'other', 'exam'].includes(e.kind)) out.push({ ...e, source: 'event' });
   for (const x of store.state.exams || []) {
-    if (x.date < today || x.date > until) continue;
+    if (x.date < today || x.date > until || !scheduled(store.state,x)) continue;
     const sub = store.state.subjects.find((s) => s.id === x.subjectId);
-    out.push({ id: x.id, kind: 'exam', title: `${EXAM_LABEL[x.kind] || 'امتحان'} ${sub?.name || ''}`.trim(), date: x.date, source: 'exam', lectures: (x.lectures || []).length });
+    out.push({ id: x.id, kind: 'exam', title: `${EXAM_LABEL[x.kind] || 'امتحان'} ${sub?.name || ''}`.trim(), date: x.date, source: 'exam', lectures: (x.lectureIds || []).length });
   }
   if (commitActive()) {
     const end = commitStats(today).endIso;

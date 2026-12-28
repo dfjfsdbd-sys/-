@@ -1,3 +1,7 @@
+import { scheduled,byDate,termOf,records } from '../academics.js';
+import { courseFields,saveSubject,guardDraft,commitEdit } from './course.js';
+import { studyOptions,openGrades } from './semester.js';
+import { workSection,openWorkEdit,openWorks } from './assignments.js';
 // الدراسة: المواد ومحاضراتها، وجدول المذاكرات والامتحانات (تاريخ، محاضرات داخلة، جاهزيتك، وخطة مذاكرة)
 import { h, icon, badge, bar, ring, fill, openSheet, toast, haptic, chips, openDatePicker, openTimePicker, confirmSheet, pickImage, lowResCheck, empty, openActions, openReorder } from '../ui.js';
 import { store, uid } from '../store.js';
@@ -16,10 +20,8 @@ const subjectById = (id) => store.state.subjects.find((x) => x.id === id);
 /* ---------- صفحة الدراسة ---------- */
 export function renderStudy(ctx) {
   const today = ctx.today;
-  const subs = store.state.subjects;
-  const all = (store.state.exams || []).map(examView).sort((a, b) => a.date.localeCompare(b.date));
-  const upcoming = all.filter((e) => e.date >= today);
-  const past = all.filter((e) => e.date < today);
+  const subs = store.state.subjects.filter(x=>!x.archived);
+  const upcoming = store.state.exams.filter(e=>scheduled(store.state,e)).sort(byDate).map(examView);
   const overall = subs.length ? subs.reduce((a, s) => a + unitsProgress(s.lectures), 0) / subs.length : 0;
   const lectCount = subs.reduce((a, s) => a + (s.lectures?.length || 0), 0);
   return h('div', null,
@@ -30,9 +32,7 @@ export function renderStudy(ctx) {
       upcoming.length ? h('button', { type: 'button', class: 'link-btn share-btn', onclick: () => openShareExams() }, icon('share-nodes', 13), 'شارك') : null,
       h('button', { type: 'button', class: 'link-btn', onclick: () => openExamEdit(null) }, icon('plus', 16), 'إضافة')) }),
     upcoming.length ? h('div', { class: 'exam-list' }, upcoming.map((e) => examCard(e, today))) : h('div', { class: 'group' }, h('div', { class: 'empty small' }, h('p', null, 'سجّل مذاكراتك وامتحاناتك بتواريخها والمحاضرات الداخلة فيها، والتطبيق بيوزّع عليك الدراسة.'), h('button', { type: 'button', class: 'btn', onclick: () => openExamEdit(null) }, icon('plus', 18), 'مذاكرة أو امتحان'))),
-    past.length ? h('details', { class: 'past-exams' }, h('summary', null, `امتحانات مضت (${past.length})`), h('div', { class: 'group rows' }, past.reverse().map((e) => h('button', { type: 'button', class: 'row', onclick: () => openExam(e.id) },
-      h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, `${e.kindLabel}: ${e.subjectName}`), h('span', { class: 'row-sub' }, shortDate(e.date))),
-      e.grade != null ? h('span', { class: 'pill accent' }, `${e.grade}${e.outOf ? `/${e.outOf}` : ''}`) : h('span', { class: 'pill' }, 'سجّل العلامة'))))) : null,
+    workSection(),
     secTitle('المواد', { ic: 'grad', count: subs.length, action: h('span', { class: 'sec-acts' },
       subs.length > 1 ? h('button', { type: 'button', class: 'link-btn', onclick: () => openSubjectsOrder() }, icon('arrow-down-up-across-line', 13), 'رتّب') : null,
       h('button', { type: 'button', class: 'link-btn', onclick: () => openSubjectEdit(null) }, icon('plus', 16), 'مادة')) }),
@@ -41,22 +41,25 @@ export function renderStudy(ctx) {
       const next = (s.lectures || []).find((l) => (l.mastery || 0) < 100);
       const ex = upcoming.find((e) => e.subjectId === s.id);
       return itemCard({
-        tint: s.color || 'sky', ic: s.icon || 'grad', image: s.image, title: s.name,
+        tint: s.color || 'sky', ic: s.icon || 'grad', image: s.cover||s.image, studyCover:true, title: s.name,
         sub: `${lectsText((s.lectures || []).length)}${next ? ` · التالية ${next.title}` : s.lectures?.length ? ' · كلها ثابتة' : ''}`,
         pct: unitsProgress(s.lectures), tag: ex ? `${ex.kindLabel} ${inDaysText(daysBetween(today, ex.date))}` : null,
         onClick: () => ctx.open(`tracks/subject/${s.id}`),
       });
     })) : empty('grad', 'أضف مواد الفصل ومحاضراتها، وكل محاضرة بتصير مهمة بلمسة.', h('button', { type: 'button', class: 'btn', onclick: () => openSubjectEdit(null) }, icon('plus', 18), 'مادة جديدة')));
 }
-export function studyActions() { return h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'إضافة', onclick: () => openActions('إضافة', [{ icon: 'grad', label: 'مادة جديدة', run: () => openSubjectEdit(null) }, { icon: 'calCheck', label: 'مذاكرة أو امتحان', run: () => openExamEdit(null) }, store.state.subjects.length > 1 ? { icon: 'arrow-down-up-across-line', label: 'رتّب المواد', run: () => openSubjectsOrder() } : null, { icon: 'share-nodes', label: 'شارك المذاكرات', run: () => openShareExams() }]) }, icon('plus', 20)); }
+export function studyActions() { return [
+  h('button',{type:'button',class:'icon-btn','aria-label':'خيارات الدراسة',onclick:studyOptions},icon('more',20)),
+  h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'إضافة', onclick: () => openActions('إضافة', [{ icon: 'grad', label: 'مادة جديدة', run: () => openSubjectEdit(null) }, { icon: 'calCheck', label: 'مذاكرة أو امتحان', run: () => openExamEdit(null) }, { icon:'tooth',label:'تكليف جديد',run:()=>openWorkEdit() }, store.state.subjects.filter(x=>!x.archived).length > 1 ? { icon: 'arrow-down-up-across-line', label: 'رتّب المواد', run: () => openSubjectsOrder() } : null, { icon: 'share-nodes', label: 'شارك المذاكرات', run: () => openShareExams() }]) }, icon('plus', 20))]; }
 
 // ترتيب المواد: نفس الترتيب بيطلع بصفحة الدراسة والمكتبة ونافذة الإضافة
 export function openSubjectsOrder() {
-  const subs = store.state.subjects;
+  const subs = store.state.subjects.filter(x=>!x.archived);
   openReorder('رتّب المواد', subs.map((s) => ({ id: s.id, label: s.name, sub: lectsText((s.lectures || []).length), image: s.image, icon: s.icon || 'grad', color: tintHex(s.color || 'sky') })), (ids) => {
     store.update((st) => {
       const pos = new Map(ids.map((id, i) => [id, i]));
-      st.subjects = [...st.subjects].sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+      const ordered=st.subjects.filter(x=>pos.has(x.id)).sort((a,b)=>pos.get(a.id)-pos.get(b.id));
+      st.subjects=st.subjects.map(x=>pos.has(x.id)?ordered.shift():x);
     });
   });
 }
@@ -69,11 +72,12 @@ export function renderSubject(ctx) {
   const today = ctx.today;
   const p = unitsProgress(s.lectures);
   const spent = (s.lectures || []).reduce((a, l) => a + (l.spent || 0), 0);
-  const exams = (store.state.exams || []).filter((e) => e.subjectId === s.id && e.date >= today).map(examView);
+  const exams = (store.state.exams || []).filter((e) => e.subjectId === s.id && scheduled(store.state,e)).sort(byDate).map(examView);
   const root = h('div', null,
     h('div', { class: 'item-hero', style: { '--tint': tintHex(s.color) } },
       badge(s.icon || 'grad', s.color, 64, s.image),
       h('div', null, h('strong', null, s.name), h('small', null, `${(s.lectures || []).length} محاضرة — ${(s.lectures || []).filter((l) => (l.mastery || 0) >= 100).length} ثابتة${spent ? ` — ${durText(spent / 60)} دراسة` : ''}`), bar(p))),
+    h('div',{class:'acad-links'}, h('button',{class:'link-btn',onclick:()=>openSubjectEdit(s.id)},termOf(s)+(s.course?.credits?' · '+s.course.credits+' ساعات':'')),h('button',{class:'link-btn',onclick:()=>openGrades(s.id)},'علامات المادة'),h('button',{class:'link-btn',onclick:()=>openWorks(s.id)},'التكاليف')),
     exams.length ? h('div', { class: 'exam-list' }, exams.map((e) => examCard(e, today))) : null,
     secTitle('المحاضرات', { ic: 'list', action: h('button', { type: 'button', class: 'link-btn', onclick: () => openAddLectures(s.id) }, icon('plus', 16), 'أضف') }),
     (s.lectures || []).length ? h('div', { class: 'group rows' }, s.lectures.map((l, i) => lectureRow(s, l, i, today))) : h('div', { class: 'group' }, h('div', { class: 'empty small' }, h('p', null, 'أضف محاضرات المادة (بالعدد أو بالأسماء).'), h('button', { type: 'button', class: 'btn', onclick: () => openAddLectures(s.id) }, icon('plus', 18), 'أضف محاضرات'))));
@@ -82,6 +86,8 @@ export function renderSubject(ctx) {
 }
 export function subjectActions(ctx) {
   return h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'خيارات', onclick: () => openActions('المادة', [
+    {icon:'chart',label:'علامات المادة',run:()=>openGrades(ctx.params.id)},
+    {icon:'tooth',label:'الأعمال والتكاليف',run:()=>openWorks(ctx.params.id)},
     { icon: 'edit', label: 'تعديل المادة', run: () => openSubjectEdit(ctx.params.id) },
     { icon: 'plus', label: 'أضف محاضرات', run: () => openAddLectures(ctx.params.id) },
     { icon: 'calCheck', label: 'مذاكرة أو امتحان لهالمادة', run: () => openExamEdit(null, { subjectId: ctx.params.id }) },
@@ -171,23 +177,26 @@ function openAddLectures(sid) {
 export function openSubjectEdit(id) {
   const ex = id ? subjectById(id) : null;
   const d = ex ? { name: ex.name, color: ex.color, icon: ex.icon || 'grad', image: ex.image, core: ex.core, level: ex.level, rhythm: ex.rhythm } : { name: '', color: 'sky', icon: 'grad', image: null, core: false };
+  d.course=structuredClone(ex?.course||{currency:'$',term:store.state.subjects.find(x=>!x.archived&&x.course?.term)?.course.term||''});
+  d.cover=ex?.cover||null;
   openSheet(ex ? 'تعديل المادة' : 'مادة جديدة', (body, close) => {
     function render() {
+      const expanded=body.querySelector('.acad-details')?.open;
       fill(body, [
         h('div', { class: 'lect-head' },
           h('button', { type: 'button', class: 'lect-img', onclick: async () => { const img = await pickImage(); if (img) { d.image = img; render(); } } }, d.image ? h('img', { src: d.image, alt: '', onload: lowResCheck }) : [icon('image', 26), h('small', null, 'صورة')]),
           h('label', { class: 'field', style: { flex: 1, margin: 0 } }, h('span', { class: 'field-label' }, 'اسم المادة'), h('input', { type: 'text', value: d.name, 'data-autofocus': true, placeholder: 'متل: نسج خاص نظري', oninput: (e) => { d.name = e.target.value; } }))),
-        h('div', { class: 'field', style: { marginTop: '12px' } }, h('span', { class: 'field-label' }, 'اللون والأيقونة'),
+        courseFields(d,ex,render,h('div', { class: 'field', style: { marginTop: '12px' } }, h('span', { class: 'field-label' }, 'اللون والأيقونة'),
           h('div', { class: 'tint-row' }, TINT_KEYS.map((k) => h('button', { type: 'button', class: 'tint-dot', 'aria-pressed': String(d.color === k), style: { '--tint': tintHex(k) }, onclick: () => { d.color = k; render(); } }))),
-          h('div', { class: 'icon-grid', style: { marginTop: '10px' } }, ['grad', 'book', 'tooth', 'brain', 'pill', 'bulb', 'feather', 'compass'].map((ic) => h('button', { type: 'button', class: 'icon-choice', 'aria-pressed': String(d.icon === ic), style: { '--tint': tintHex(d.color) }, onclick: () => { d.icon = ic; render(); } }, icon(ic, 20))))),
-        h('button', { type: 'button', class: 'btn block', onclick: () => {
-          if (!d.name.trim()) { toast('اكتب اسم المادة.', { kind: 'warn' }); return; }
-          store.update((st) => { if (ex) Object.assign(st.subjects.find((y) => y.id === id), { ...d, name: d.name.trim() }); else st.subjects.push({ id: uid('sub'), ...d, name: d.name.trim(), lectures: [] }); });
-          close();
-        } }, ex ? 'احفظ' : 'أضف المادة'),
-        ex ? h('button', { type: 'button', class: 'btn danger block', onclick: async () => { if (await confirmSheet('حذف المادة', `حذف «${ex.name}» ومحاضراتها؟`, 'احذف')) { store.update((st) => { st.subjects = st.subjects.filter((y) => y.id !== id); st.exams = st.exams.filter((e) => e.subjectId !== id); }); close(); history.back(); } } }, 'حذف المادة') : null,
+          h('div', { class: 'icon-grid', style: { marginTop: '10px' } }, ['grad', 'book', 'tooth', 'brain', 'pill', 'bulb', 'feather', 'compass'].map((ic) => h('button', { type: 'button', class: 'icon-choice', 'aria-pressed': String(d.icon === ic), style: { '--tint': tintHex(d.color) }, onclick: () => { d.icon = ic; render(); } }, icon(ic, 20)))))),
+        h('button', { type: 'button', class: 'btn block', onclick: () => saveSubject(d,ex,close) }, ex ? 'احفظ' : 'أضف المادة'),
+        ex ? h('button', { type: 'button', class: 'btn danger block', onclick: async () => { if (await confirmSheet('حذف المادة', 'تنحذف المادة ومحاضراتها وكل تقييماتها وتكاليفها ('+records(store.state,id).length+'). للاحتفاظ فيها استخدم الأرشيف.', 'احذف')) {
+          await commitEdit(st=>{st.subjects=st.subjects.filter(y=>y.id!==id);st.exams=st.exams.filter(e=>e.subjectId!==id);st.assignments=st.assignments.filter(e=>e.subjectId!==id)},()=>{close();if(location.hash.includes('subject/'))history.back()});
+        } } }, 'حذف المادة') : null,
       ]);
+      if(expanded)body.querySelector('.acad-details').open=true;
     }
     render();
-  });
+  },{guard:guardDraft(d)});
+
 }

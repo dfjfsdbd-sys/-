@@ -1,3 +1,4 @@
+import { preparing,byDate } from '../academics.js';
 // صفحة الأسبوع بالتخطيط (فكرة النسخة الأولى بشكل أحسن):
 // أسابيع الشهر ← خطة الشهر من المكتبة ← الصندوق ← مهام الأسبوع بلا يوم ← الأيام (بالبيت/بالشغل، الفراغ، الفترات)
 import { h, icon, badge, fill, openSheet, toast, haptic, openActions, openPicker, confirmSheet } from '../ui.js';
@@ -117,7 +118,7 @@ function itemOf(type, itemId) {
 function entrySub(e, st, today) {
   const it = itemOf(e.type, e.itemId);
   if (e.type === 'study') {
-    const ex = (store.state.exams || []).filter((x) => x.subjectId === e.itemId && x.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0];
+    const ex = (store.state.exams || []).filter((x) => x.subjectId === e.itemId && preparing(store.state,x)).sort(byDate)[0];
     return `${countText(st.total, ['محاضرة', 'محاضرتين', 'محاضرات', 'محاضرة'])}${ex ? ` · قبل المذاكرة ${shortDate(ex.date)}` : ''}`;
   }
   if (e.type === 'book' && it?.mode === 'pages' && !it?.seriesId) return `${st.pages} صفحة بـ ${countText(st.total, ['جلسة', 'جلستين', 'جلسات', 'جلسة'])}`;
@@ -195,7 +196,7 @@ function poolCard(ctx, weeks, today) {
 function daysSection(ctx, today) {
   const days = weekDates(weekStart);
   const left = days.filter((d) => d >= today).length;
-  const ex = examsBetween(days[0], days[6]);
+  const ex = examsBetween(days[0], days[6],true);
   let labelsShown = false;
   return h('div', null,
     secTitle('الأيام', { ic: 'calendar-days', count: left ? (left === 1 ? 'يوم باقي' : left === 2 ? 'يومين باقيين' : `${left} أيام باقية`) : 'مضى' }),
@@ -459,7 +460,7 @@ export function openMonthPicker(mk, preset = null) {
       }
       // مادة أو كتاب بدروس: بتعلّم الوحدات
       if (!picked) picked = new Set(units.filter((u) => !unitDone(u) && !planned.has(u.id)).map((u) => u.id));
-      const ex = sel.type === 'study' ? (store.state.exams || []).filter((x) => x.subjectId === it.id && x.date >= today).sort((a, b) => a.date.localeCompare(b.date))[0] : null;
+      const ex = sel.type === 'study' ? (store.state.exams || []).filter((x) => x.subjectId === it.id && preparing(store.state,x)).sort(byDate)[0] : null;
       const avail = units.filter((u) => !unitDone(u) && !planned.has(u.id));
       const word = sel.type === 'study' ? 'محاضراته' : 'دروسه';
       fill(body, [
