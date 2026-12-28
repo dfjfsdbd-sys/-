@@ -1615,10 +1615,10 @@ input.num-input { font-variant-numeric: tabular-nums; direction: ltr; text-align
 .flip-flap-upper::after, .flip-flap-lower::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: 0; }
 .flip-flap-upper::after { background: linear-gradient(to bottom, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.45)); }
 .flip-flap-lower::after { background: linear-gradient(to top, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.35)); }
-.flip.flipping .flip-flap-upper { animation: flipDown2 0.26s cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards; }
-.flip.flipping .flip-flap-lower { animation: flipUp2 0.28s 0.24s cubic-bezier(0.22, 0.61, 0.36, 1) forwards; }
-.flip.flipping .flip-flap-upper::after { animation: shadeIn 0.26s ease-in forwards; }
-.flip.flipping .flip-flap-lower::after { animation: shadeOut 0.28s 0.24s ease-out forwards; }
+.flip.flipping .flip-flap-upper { animation: flipDown2 0.34s cubic-bezier(0.55, 0.06, 0.68, 0.19) forwards; }
+.flip.flipping .flip-flap-lower { animation: flipUp2 0.36s 0.32s cubic-bezier(0.22, 0.61, 0.36, 1) forwards; }
+.flip.flipping .flip-flap-upper::after { animation: shadeIn 0.34s ease-in forwards; }
+.flip.flipping .flip-flap-lower::after { animation: shadeOut 0.36s 0.32s ease-out forwards; }
 @keyframes flipDown2 { from { transform: rotateX(0deg); } to { transform: rotateX(-90deg); } }
 @keyframes flipUp2 { from { transform: rotateX(90deg); } to { transform: rotateX(0deg); } }
 @keyframes shadeIn { to { opacity: 1; } }
@@ -3493,3 +3493,29 @@ a.row { color: inherit; text-decoration: none; }
 .sheet-body .btn.block + .btn.block{margin-top:8px}
 .acad-idea{width:100%;text-align:start;color:inherit}
 .sg-box .acad-links{margin:0}
+.wm-panel{display:grid;gap:14px;padding:2px 2px 24px}
+.wm-banner,.wm-tile,.wm-alert{padding:14px;border:1px solid var(--line1);border-radius:18px;background:var(--s2);color:var(--ink1);text-align:start}
+.wm-banner{background:linear-gradient(135deg,var(--accent-tint),var(--s2))}
+.wm-banner b,.wm-tile b{display:block;font-size:17px;margin-top:5px}
+.wm-banner small,.wm-tile small,.wm-panel summary,.wm-alert{color:var(--accent)}
+.wm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.wm-panel .field{display:grid;gap:6px;margin:0;min-width:0;font-size:13px}
+.wm-panel input:not([type=checkbox]),.wm-panel select{min-width:0;max-width:100%;width:100%;font:inherit;color:inherit;background:var(--s2);border-radius:14px;border:1px solid var(--line2);padding:10px}
+.wm-panel input[type=checkbox]{accent-color:var(--accent);width:22px;height:22px}
+.wm-note{margin:4px 0;color:var(--ink2);font-size:13px;line-height:1.65}
+.wm-alert{display:flex;align-items:center;gap:9px;width:calc(100% - 32px);margin:10px 16px;font-size:14px;background:var(--accent-tint)}
+
+.focus-studio:not(.is-immersive) .fs-timer{gap:15px;padding:18px 12px;border:1px solid var(--line1);background:radial-gradient(ellipse at top,rgba(var(--fs-rgb),.15),transparent 76%),var(--s1);border-radius:28px}
+.focus-studio:not(.is-immersive) .fs-head{margin-bottom:14px}
+.focus-studio:not(.is-immersive) .fs-modes{font-size:13px;letter-spacing:0}
+.fs-pace{width:min(100%,330px);display:grid;gap:9px}
+.fs-pace div,.fs-presets{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:12px;color:var(--ink2)}
+.fs-pace b{color:var(--ink1)}
+.fs-pace progress{height:6px;width:100%;appearance:none;border:none;border-radius:6px;overflow:hidden;background:var(--s3)}
+.fs-pace progress::-webkit-progress-bar{background:var(--s3)}
+.fs-pace progress::-webkit-progress-value{background:linear-gradient(90deg,var(--fs-accent),#70d5b4);transition:width .4s}
+.fs-presets{width:min(100%,330px)}
+.fs-presets button{flex:1;background:var(--s2);border:1px solid var(--line1);color:var(--ink2);padding:8px 2px;border-radius:14px;font-size:11px}
+.fs-presets button[aria-pressed=true]{border-color:var(--fs-accent);background:rgba(var(--fs-rgb),.16);color:var(--ink1)}
+.is-immersive .fs-pace,.is-immersive .fs-presets,.timer-locked .fs-presets{display:none}
+@media(prefers-reduced-motion:reduce){.flip-flap{display:none}.fs-pace progress::-webkit-progress-value{transition:none}}

@@ -404,7 +404,7 @@ function openRecur(f, today, done) {
         days.length ? h('button', { type: 'button', class: 'btn block', onclick: () => pick({ type: 'weekly', days }) }, 'تمام') : null,
         h('div', { class: 'sheet-section' }, 'مع النوبات (البيت والشغل)'),
         h('div', { class: 'act-list' }, Object.entries(SHIFT_RULES).map(([k, l]) => h('button', { type: 'button', class: 'act-btn', onclick: () => pick({ type: 'shift', when: k }) }, icon(k.includes('Work') || k === 'workDays' ? 'briefcase' : 'house', 14), h('span', null, l)))),
-        store.state.settings.shift?.enabled ? null : h('p', { class: 'field-hint', style: { marginTop: '8px' } }, 'فعّل النوبات من الروتين مشان تشتغل هالخيارات.'),
+        store.state.settings.shift?.enabled ? null : h('p', { class: 'field-hint', style: { marginTop: '8px' } }, 'فعّل النوبات من تخطيط الشهر مشان تشتغل هالخيارات.'),
       ]);
     }
     render();

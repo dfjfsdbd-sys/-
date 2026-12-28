@@ -587,7 +587,11 @@ export function openShareExams(preIds = null) {
   const autoTitle=()=>work?'تكليف · '+work.title:shareHeading(all.filter(e=>sel.has(e.id))).title;
   let custom='', busy=false;
   const titleKey=()=>TITLE_KEY+':'+autoTitle();
-  if(!work)try{custom=localStorage.getItem(titleKey())||''}catch{}
+  function remembered(){
+    try{return work?'':localStorage.getItem(titleKey())||''}catch{return ''}
+  }
+  custom=remembered();
+  let edited=false;
   let withPics=false,files=false,attach=false,shorten=false,icons=true,detailed=true;
   let progress = null;   // {done, total} وقت رفع الصور
   let ready = null;      // {url, n, t}: الرابط جاهز وبدّه ضغطة جديدة ليتبعت
@@ -632,11 +636,11 @@ export function openShareExams(preIds = null) {
           h('h3', null, icon('share-nodes', 14), work?'شارك التكليف':'مشاركة الجدول', h('button', { type: 'button', class: 'am-x', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 16))),
           h('small', null, 'علامتك وتوقّعك وتكلفة المادة وملاحظاتك تبقى خاصة.')),
         h('div', { class: 'f-row' }, h('label', { class: 'f-label' }, 'شو بدك تشارك؟'),
-          h('div', { class: 'chips' }, all.map((e) => h('button', { type: 'button', class: 'chip small', 'aria-pressed': String(sel.has(e.id)), onclick: () => { if (sel.has(e.id)) sel.delete(e.id); else sel.add(e.id); render(); } },
+          h('div', { class: 'chips' }, all.map((e) => h('button', { type: 'button', class: 'chip small', 'aria-pressed': String(sel.has(e.id)), onclick: () => { if (sel.has(e.id)) sel.delete(e.id); else sel.add(e.id); if(!edited)custom=remembered();render(); } },
             sel.has(e.id) ? icon('check', 11) : null, `${e.subjectName} ${parseISO(e.date).getDate()}`)))),
         h('div', { class: 'f-row' }, h('label', { class: 'f-label' }, 'العنوان اللي بيطلع فوق'),
           h('input', { type:'text','aria-label':'عنوان المشاركة',maxlength:120,placeholder:autoTitle(),value:custom||autoTitle(),
-            oninput:ev=>{custom=ev.target.value;},onblur:ev=>{if(!custom.trim()){custom='';ev.target.value=autoTitle()}} })),
+            oninput:ev=>{custom=ev.target.value;edited=true;},onblur:ev=>{if(!custom.trim()){custom='';ev.target.value=autoTitle()}} })),
         selIds().map(id=>{const e=all.find(x=>x.id===id);return h('div',{class:'acad-note'},h('strong',{},e.subjectName),publicLines(e,QTYPES[e.qtype]?.name).map(line=>h('div',{},line)))}),
         h('div', { class: 'f-row' }, h('label', { class: 'f-label' }, 'كيف؟'),
           h('div', { class: 'sh-opts' }, [

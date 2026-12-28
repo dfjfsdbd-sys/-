@@ -33,11 +33,11 @@ function flipCard() {
     const cur = el.dataset.val;
     if (cur === val) return;
     const [up, low, fu, fl] = [...el.querySelectorAll('i')];
-    if (cur == null) { up.textContent = low.textContent = fu.textContent = fl.textContent = val; el.dataset.val = val; return; }
+    if (cur == null || matchMedia('(prefers-reduced-motion: reduce)').matches) { up.textContent = low.textContent = fu.textContent = fl.textContent = val; el.dataset.val = val; return; }
     if (el._t) { clearTimeout(el._t); el._t = null; low.textContent = cur; fu.textContent = cur; el.classList.remove('flipping'); void el.offsetWidth; }
     fl.textContent = val; up.textContent = val; el.dataset.val = val;
     el.classList.add('flipping');
-    el._t = setTimeout(() => { low.textContent = val; fu.textContent = val; el.classList.remove('flipping'); el._t = null; }, 540);
+    el._t = setTimeout(() => { low.textContent = val; fu.textContent = val; el.classList.remove('flipping'); el._t = null; }, 720);
   };
   return el;
 }
@@ -58,6 +58,7 @@ export function openFocus(opts) {
   const [r, g, b] = rgbOf(tintHex(opts.color || 'sky'));
   const on = (r * 0.299 + g * 0.587 + b * 0.114) > 150 ? '#0a0a0e' : '#ffffff';
 
+  let cleanup;
   openSheet(null, (body, close, { panel }) => {
     const root = h('div', { class: 'focus-studio' });
     root.style.setProperty('--fs-accent', `rgb(${r},${g},${b})`);
@@ -85,7 +86,22 @@ export function openFocus(opts) {
         valEl,
         h('button', { type: 'button', class: 'fs-dial-btn', onclick: () => { set(Math.min(max, get() + step)); } }, '+')));
 
+    const meter=h('progress',{max:100,value:0,'aria-label':'تقدّم الجولة'});
+    const prompt=h('b'),daily=h('span');
+    const previous=(store.state.focusLog||[]).filter(x=>x.d===day).reduce((n,x)=>n+x.sec,0);
+    let rounds=0;
+    const status=h('div',{class:'fs-pace'},h('div',{},prompt,daily),meter);
+    const shortcuts=h('div',{class:'fs-presets'},[[10,2,'بداية'],[25,5,'تركيز'],[50,10,'تعمّق']].map(([f,b,t])=>
+      h('button',{type:'button',onclick:()=>{if(!running){setFocusMin(f);setBreakMin(b);setPhase('focus')}}},t+' · '+f+' د')));
     function drawClock() {
+      const ratio=Math.max(0,1-left/((phase==='focus'?focusMin:breakMin)*60));
+      meter.value=ratio*100;
+      prompt.textContent=phase==='break'?'استراحة · أنجزت '+rounds+' جولة':!running?(left===focusMin*60?'جاهز للجولة '+(rounds+1)+'؟':'كمّل من وين وقفت'):ratio>=.8?'باقي القليل':ratio>=.5?'تخطّيت النصف':'الجولة '+(rounds+1);
+      daily.textContent='اليوم · '+Math.floor((previous+sessionTotal)/60)+' دقيقة';
+      playBtn.setAttribute('aria-label',running?'إيقاف مؤقت':'تشغيل');
+      root.classList.toggle('fs-running',running);
+      [...shortcuts.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(focusMin===[10,25,50][i])));
+
       mm.set(pad(Math.floor(left / 60)));
       ss.set(pad(left % 60));
     }
@@ -113,7 +129,8 @@ export function openFocus(opts) {
     }
     function tick() {
       const now = Date.now();
-      const dt = Math.floor((now - last) / 1000);
+      if(!running)return;
+      const dt = Math.min(left,Math.floor((now - last) / 1000));
       if (dt < 1) return;
       last += dt * 1000;
       if (phase === 'focus') { elapsed += dt; sessionTotal += dt; spentEl.textContent = hms(baseSpent + sessionTotal); }
@@ -126,19 +143,21 @@ export function openFocus(opts) {
         haptic('success');
         try { navigator.vibrate?.([200, 100, 200]); } catch { /* */ }
         if (reading) { left = 0; drawClock(); pause(); toast('خلص وقت القراءة', { kind: 'gold' }); return; }
-        if (phase === 'focus') { setPhase('break'); toast('خلص وقت التركيز — استراحة', { kind: 'gold' }); }
-        else { setPhase('focus'); toast('رجعنا للتركيز'); }
+        last=now;
+        if (phase === 'focus') { rounds++; setPhase('break'); toast('خلص وقت التركيز — استراحة', { kind: 'gold' }); }
+        else { setPhase('focus'); if(document.hidden)pause(); toast('رجعنا للتركيز'); }
       }
       drawClock();
     }
     function pause() {
-      running = false; clearInterval(timer); keepAwake(false);
+      running = false; clearInterval(timer); keepAwake(false); drawClock();
       fill(playBtn, [icon('play', 26)]);
     }
     function toggle() {
       haptic('select');
-      if (running) { pause(); return; }
-      running = true; locked = true; drawLock();
+      if (running) { tick();pause(); return; }
+      if(left===0)setPhase('focus');
+      running = true; locked = true; drawLock();drawClock();
       last = Date.now(); timer = setInterval(tick, 250); keepAwake(true);
       fill(playBtn, [icon('pause', 26)]);
     }
@@ -153,15 +172,24 @@ export function openFocus(opts) {
       if (v === 'left') root.classList.add('rot-left'); else if (v === 'right') root.classList.add('rot-right');
       syncLandscape();
     }
-    function decide(v) { if (!immersive) return; if (window.innerWidth > window.innerHeight) { if (rot !== 'none') setRot('none'); return; } if (v !== rot) setRot(v); }
+    let candidate='',since=0;
+    function decide(v) {
+      if(!immersive)return;
+      if(window.innerWidth>window.innerHeight){candidate='';if(rot!=='none')setRot('none');return}
+      if(v===rot){candidate='';return}
+      if(v!==candidate){candidate=v;since=performance.now();return}
+      if(performance.now()-since>=650){candidate='';setRot(v)}
+    }
     const alive = () => { if (gotSignal) return; gotSignal = true; clearTimeout(probe); root.classList.remove('no-sensor'); };
     const onOrient = (e) => {
-      if (e.gamma == null) return; alive();
+      if (e.gamma == null) return; hasOrientation=true;alive();
       const gm = e.gamma, bt = e.beta ?? 0; let v = rot;
       if (Math.abs(bt) < 58) { if (gm > 40) v = 'left'; else if (gm < -40) v = 'right'; else if (Math.abs(gm) < 24) v = 'none'; } else if (Math.abs(bt) > 72) v = 'none';
       decide(v);
     };
+    let hasOrientation=false;
     const onMotion = (e) => {
+      if(hasOrientation)return;
       const a = e.accelerationIncludingGravity; if (!a || a.x == null) return; alive();
       const ax = a.x, ay = a.y ?? 0; let v = rot;
       if (ax < -5.5 && Math.abs(ay) < 5.5) v = 'left'; else if (ax > 5.5 && Math.abs(ay) < 5.5) v = 'right'; else if (Math.abs(ax) < 3.5) v = 'none';
@@ -169,7 +197,7 @@ export function openFocus(opts) {
     };
     function watch(onOff) {
       if (onOff) {
-        gotSignal = false;
+        candidate='';hasOrientation=false;gotSignal = false;
         window.addEventListener('deviceorientation', onOrient, true);
         window.addEventListener('devicemotion', onMotion, true);
         clearTimeout(probe); probe = setTimeout(() => { if (!gotSignal) root.classList.add('no-sensor'); }, 1600);
@@ -239,13 +267,13 @@ export function openFocus(opts) {
           h('div', null, h('h1', null, opts.title || 'جلسة تركيز'), opts.masteryLine ? h('div', { class: 'fs-mastery' }, opts.masteryLine) : null)),
         h('div', { class: 'fs-timer' },
           h('div', { class: 'fs-modes' }, modeFocus, h('span', { class: 'dot' }), modeBreak),
-          clock,
+          clock,status,reading?null:shortcuts,
           h('div', { class: 'fs-controls' }, expandBtn, rotateBtn, playBtn,
             h('button', { type: 'button', class: 'fs-cbtn', 'aria-label': 'إعادة ضبط', onclick: () => reset() }, icon('undo', 20))),
           h('div', { class: 'fs-dials' },
             dial(reading ? 'مدة القراءة' : 'تركيز', focusVal, 5, 120, () => focusMin, setFocusMin),
             dial('استراحة', breakVal, 1, 60, () => breakMin, setBreakMin)),
-          h('button', { type: 'button', class: 'fs-edit-timer', onclick: () => { locked = false; drawLock(); } }, icon('sliders', 14), lockLbl, ' — تعديل'),
+          h('button', { type: 'button', class: 'fs-edit-timer', onclick: () => { if(running)pause();locked = false; drawLock(); } }, icon('sliders', 14), lockLbl, ' — تعديل'),
           h('div', { class: 'fs-spent' }, 'الوقت الفعلي على المهمة ', spentEl)),
         h('div', { class: 'fs-notes' },
           h('div', { class: 'fs-notes-head' }, h('span', null, 'ملاحظات'),
@@ -259,16 +287,16 @@ export function openFocus(opts) {
     panel.classList.add('studio-panel');
     drawClock(); drawLock(); drawShots();
 
-    root._cleanup = () => {
+    cleanup = () => {
       clearInterval(timer); keepAwake(false); watch(false);
       window.removeEventListener('resize', syncLandscape);
       try { if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); } catch { /* */ }
       logTime();
       opts.onClose?.(sessionTotal);
     };
-    panel._studio = root;
+
   }, {
     full: true, cls: 'studio-sheet',
-    onClose: () => { document.querySelector('.studio-sheet')?._studio?._cleanup?.(); },
+    onClose: () => cleanup?.(),
   });
 }

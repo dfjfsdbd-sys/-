@@ -3,7 +3,6 @@ import { h, icon, badge, fill, openSheet, toast, haptic, chips, toggleRow, confi
 import { store, backupPayload, isBackup, listSnapshots, APP_VERSION } from '../store.js';
 import { PRAYER_METHODS, PRAYER_NAMES, adhanFor, locate, clearPrayerCache, logicalToday, hasLocation } from '../prayer.js';
 import { shortDate, time12, calendarToday, WEEKDAYS, parseISO, addDays } from '../dates.js';
-import { shiftSummary, SHIFT_NAMES, startFromLeave, firstWorkFromLeave } from '../shifts.js';
 import { askPermission, notifySupported } from '../notify.js';
 import { isLegacyBackup, fromLegacy } from '../legacy.js';
 import { openChecklistRun } from './plan.js';
@@ -25,8 +24,7 @@ export function renderSettings(ctx) {
   const p = s.prayer;
   const today = ctx.today;
   const a = adhanFor(today);
-  const sh = s.shift;
-  const sum = shiftSummary(today);
+
   const setS = (fn) => store.update((st) => fn(st.settings));
   const rh = routineItems('home').length, rw = routineItems('work').length;
   const slt = sleepTimes(today);
@@ -68,23 +66,6 @@ export function renderSettings(ctx) {
       h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'مدة الصلاة'), h('span', { class: 'row-sub' }, 'الفترة بتبلّش بعد الأذان بهالمدة')), stepper(p.duration || 30, (v) => setS((x) => { x.prayer.duration = v; }), { min: 10, max: 60, step: 5, suffix: ' د' })),
       h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'بداية فترة الصباح'), h('span', { class: 'row-sub' }, 'بعد الشروق بـ')), stepper(s.periodOffsets?.morning || 0, (v) => setS((x) => { x.periodOffsets = { ...(x.periodOffsets || {}), morning: v }; }), { min: 0, max: 240, step: 15, suffix: ' د' })),
       h('button', { type: 'button', class: 'row', onclick: () => openTune() }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'تعديل دقائق كل صلاة'), h('span', { class: 'row-sub' }, 'مشان تطابق أذان مسجدك')), icon('chevL', 18))),
-
-    secTitle('النوبات (البيت والشغل)', { ic: 'briefcase' }),
-    h('div', { class: 'group rows' },
-      toggleRow({ title: 'عندي نوبات', sub: 'أيام بالبيت وأيام بالشغل بالتناوب — بتبين بالتقويم، والتطبيق بيذكّرك تجهّز قبل كل نوبة', checked: sh.enabled, onChange: (v) => setS((x) => { x.shift.enabled = v; if (v && !x.shift.start) x.shift.start = calendarToday(); }) }),
-      sh.enabled ? [
-        h('button', { type: 'button', class: 'row', onclick: () => openDatePicker({ value: sh.leave?.date || null, today, title: 'بأي يوم بتطلع عالشغل؟ (أي دورة)', onPick: (v) => { if (v) setS((x) => { x.shift.leave = { date: v, time: x.shift.leave?.time || '22:30' }; x.shift.start = startFromLeave(v, x.shift.leave.time, x.shift.pattern); }); } }) },
-          h('span', { class: 'row-ic' }, icon('calendar', 16)),
-          h('span', { class: 'row-main' }, h('span', { class: 'row-sub' }, 'بطلع عالشغل يوم'), h('span', { class: 'row-title' }, sh.leave?.date ? `${WEEKDAYS[parseISO(sh.leave.date).getDay()]} ${shortDate(sh.leave.date)}` : 'اختار يوم طلعة (بأي دورة)')), icon('chevL', 18)),
-        h('button', { type: 'button', class: 'row', onclick: () => openTimePicker({ value: sh.leave?.time || '22:30', onPick: (v) => { if (v) setS((x) => { x.shift.leave = { date: x.shift.leave?.date || calendarToday(), time: v }; x.shift.start = startFromLeave(x.shift.leave.date, v, x.shift.pattern); }); } }) },
-          h('span', { class: 'row-ic' }, icon('clock', 16)),
-          h('span', { class: 'row-main' }, h('span', { class: 'row-sub' }, 'الساعة'), h('span', { class: 'row-title' }, time12(sh.leave?.time || '22:30'))), icon('chevL', 18)),
-        h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أيام الشغل')), stepper(sh.pattern[1]?.days || 7, (v) => setS((x) => { x.shift.pattern[1].days = v; }), { min: 1, max: 30 })),
-        h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أيام البيت')), stepper(sh.pattern[0]?.days || 7, (v) => setS((x) => { x.shift.pattern[0].days = v; if (x.shift.leave?.date) x.shift.start = startFromLeave(x.shift.leave.date, x.shift.leave.time, x.shift.pattern); }), { min: 1, max: 30 })),
-        sh.leave?.date ? h('div', { class: 'row-note' }, (() => { const fw = firstWorkFromLeave(sh.leave.date, sh.leave.time); return `يعني أيام الشغل بتبلّش ${WEEKDAYS[parseISO(fw).getDay()]}، وآخر يوم بالبيت (يوم التجهيز) ${WEEKDAYS[parseISO(addDays(fw, -1)).getDay()]}.`; })()) : null,
-        sum ? h('div', { class: 'row-note' }, `اليوم: ${SHIFT_NAMES[sum.kind]} (${sum.dayNo} من ${sum.length})${sum.nextDate ? ` — ${sum.nextKind === 'work' ? 'الشغل' : 'البيت'} ${inDaysText(sum.daysLeft)}` : ''}`) : null,
-        h('button', { type: 'button', class: 'row', onclick: () => openChecklistRun(null, today) }, h('span', { class: 'row-ic' }, icon('bag', 18)), h('span', { class: 'row-main' }, h('span', { class: 'row-title' }, 'أغراض الشغل'), h('span', { class: 'row-sub' }, 'قائمة بتطلعلك آخر يوم بالبيت')), icon('chevL', 18)),
-      ] : null),
 
     secTitle('التنبيهات', { ic: 'bell' }),
     h('div', { class: 'group rows' },

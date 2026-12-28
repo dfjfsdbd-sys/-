@@ -2,7 +2,7 @@
 import { store, uid } from './store.js';
 import { addDays } from './dates.js';
 import { logicalToday } from './prayer.js';
-import { nextShiftStart } from './shifts.js';
+import { nextShiftStart,scheduleAt } from './shifts.js';
 
 export const BAG_CATS = [
   { k: 'basic', name: 'الأساسيات', icon: 'id-card' },
@@ -28,7 +28,7 @@ export function bagList() {
   store.update((s) => { s.checklists = s.checklists || []; s.checklists.push(c); }, { silent: true });
   return c;
 }
-export const workDays = () => Number((store.state.settings.shift?.pattern || []).find((p) => p.kind === 'work')?.days) || 7;
+export const workDays = () => Number((scheduleAt(logicalToday())?.pattern || []).find((p) => p.kind === 'work')?.days) || 7;
 export const qtyOf = (it) => (it.perDay ? workDays() : null);
 export const catOf = (it) => (BAG_CATS.some((c) => c.k === it.cat) ? it.cat : 'other');
 // كل نوبة شغل إلها تجهيزها: المفتاح أول يوم شغل جاي
@@ -44,7 +44,7 @@ export function bagState(day = logicalToday()) {
 export function leaveInfo(day = logicalToday()) {
   const fw = nextShiftStart(day, 'work');
   if (!fw) return null;
-  return { date: addDays(fw, -1), time: store.state.settings.shift?.leave?.time || null, firstWork: fw };
+  return { date: addDays(fw, -1), time: scheduleAt(fw)?.leave?.time || null, firstWork: fw };
 }
 const upd = (fn) => store.update((s) => { const c = s.checklists?.[0]; if (c) fn(c); });
 export function toggleBagItem(iid, day = logicalToday()) {

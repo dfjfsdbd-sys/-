@@ -1,3 +1,5 @@
+import {scheduleAt} from '../shifts.js';
+import {napButton} from './nap.js';
 // الروتين الثابت والنوم: ساعة الـ24 (النوم، القيلولة، الشغل، الصلوات) والفراغ الحقيقي بكل فترة
 import { h, icon, haptic, toggleRow, stepper, openTimePicker, toast } from '../ui.js';
 import { store } from '../store.js';
@@ -105,7 +107,7 @@ function alarmCard(ctx, st, c) {
 export function renderSleep(ctx) {
   const today = ctx.today;
   const c = sleepCfg();
-  const shifts = Boolean(store.state.settings.shift?.enabled);
+  const shifts = Boolean(scheduleAt(today)?.enabled);
   const todayKind = isWorkDay(today) ? 'work' : 'home';
   if (!shifts) view = 'home'; else if (!view) view = todayKind;
   const showNow = !shifts || view === todayKind;
@@ -116,7 +118,7 @@ export function renderSleep(ctx) {
   const streak = wakeStreak(today);
   const days14 = Array.from({ length: 14 }, (_, i) => addDays(today, i - 13));
   const wl = wakeLog(today);
-  return h('div', { class: 'sl-page' },
+  return h('div', { class: 'sl-page' },napButton(),
     shifts ? h('div', { class: 'seg sl-seg' }, [['home', 'يوم بيت'], ['work', 'يوم شغل']].map(([k, l]) => h('button', {
       type: 'button', class: view === k ? 'on' : '', 'aria-pressed': String(view === k), onclick: () => { view = k; haptic('select'); ctx.refresh(); },
     }, l, k === todayKind ? h('small', null, ' · اليوم') : null))) : null,

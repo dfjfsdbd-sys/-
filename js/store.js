@@ -1,7 +1,7 @@
 // الحالة وحفظها على الجهاز
 import { kvSet, kvGetStrict, revisionOf } from './db.js';
 
-export const APP_VERSION = '3.4.2';
+export const APP_VERSION = '3.5.0';
 export const DATA_VERSION = 1;
 const KEY = 'state';
 // علامة إنو هالجهاز إله بيانات بالنسخة الجديدة: إذا انوجدت، عمرنا ما منرجع ننقل بيانات النسخة الأولى لحالنا
@@ -179,7 +179,7 @@ function markInitialized() {
 export function hasContent(s) {
   return [s.tasks, s.subjects, s.habits, s.books, s.series, s.goals, s.projects, s.exams, s.assignments, s.unitLog,
     s.focusLog, s.events, s.shopping, s.checklists, s.quran?.hifz, s.sport?.weights, s.sport?.workouts].some(a => a?.length)
-    || [s.prayers?.log, s.commitLog, s.habitLog, s.quran?.log, s.dayMarks, s.sleepLog, s.fasting?.log,
+    || [s.prayers?.log, s.commitLog, s.habitLog, s.quran?.log, s.dayMarks, s.sleepLog, s.restLog, s.napSession, s.settings?.shift?.years, s.settings?.shift?.overrides, s.settings?.shift?.periods, s.fasting?.log,
       s.adhkar?.log, s.dayNotes, s.muhasaba, s.sport?.foodLog].some(log => Object.keys(log || {}).length);
 }
 async function persist() {

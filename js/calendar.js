@@ -4,7 +4,7 @@ import { h, icon, fill, openSheet, toast, haptic, toggleRow, segmented } from '.
 import { store } from './store.js';
 import { logicalToday } from './prayer.js';
 import { MONTHS, WEEKDAYS, WEEK_SHORT, WEEK_START, addDays, addMonths, daysInMonth, iso, parseISO, monthLabel, hijriDate, dayLabel } from './dates.js';
-import { shiftOn, shiftOverride, setShiftOverrides } from './shifts.js';
+import { shiftOn,scheduleAt } from './shifts.js';
 import { eventsOn } from './events.js';
 import { fastInfo } from './fasting.js';
 import { tasksOn, addTask } from './tasks.js';
@@ -52,61 +52,7 @@ export function remindArrange(d, e) {
   addTask({ title: `رتّب ${examShort(e)} — يوم ${dayName(d)} إنت بالشغل`, notes: 'احكي مع الدكتور تعملها قبل ما تطلع، أو خد إجازة بهاليوم.', date: day, tag: 'study', priority: 1 });
   toast(`انضافت مهمة ${dayLabel(day, today)}: رتّب ${examShort(e)}`);
 }
-export function makeLeave(days, reason = '') {
-  const prev = days.map((d) => [d, shiftOverride(d)]);
-  setShiftOverrides(days, 'home', reason);
-  haptic('success');
-  toast(days.length === 1 ? 'صار إجازة — بالبيت' : `${days.length} أيام صاروا إجازة`, { action: 'تراجع', onAction: () => { for (const [d, o] of prev) setShiftOverrides([d], o?.kind || null, o?.reason || ''); } });
-}
-
-/* ---------- الإجازات: أيام بعينها بلا ما يتغيّر نظام النوبة ---------- */
-const baseKind = (d) => { const s = shiftOn(d); if (!s) return null; const o = shiftOverride(d); return o ? (o.kind === 'home' ? 'work' : 'home') : s.kind; };
-export function openLeaveSheet(startDay, onDone) {
-  let ym = startDay.slice(0, 7);
-  let kind = baseKind(startDay) === 'home' ? 'work' : 'home';
-  const existing = (k) => Object.entries(store.state.settings.shift?.overrides || {}).filter(([, o]) => o.kind === k).map(([d]) => d);
-  let sel = new Set(existing(kind));
-  if (baseKind(startDay) && baseKind(startDay) !== kind) sel.add(startDay);
-  let reason = shiftOverride(startDay)?.reason || '';
-  openSheet('إجازة أو تبديل أيام', (body, close) => {
-    const render = () => {
-      const [y, m] = ym.split('-').map(Number);
-      const off = (new Date(y, m - 1, 1).getDay() - WEEK_START + 7) % 7;
-      const dim = daysInMonth(y, m - 1);
-      const cells = [];
-      for (let i = 0; i < off; i++) cells.push(h('span', { class: 'lv-c o' }));
-      for (let dd = 1; dd <= dim; dd++) {
-        const d = iso(new Date(y, m - 1, dd));
-        const b = baseKind(d);
-        const ok = b && b !== kind;
-        cells.push(h('button', { type: 'button', class: `lv-c ${b === 'work' ? 'w' : b === 'home' ? 'h' : ''}${sel.has(d) ? ' pick' : ''}`, disabled: ok ? null : true,
-          onclick: () => { if (sel.has(d)) sel.delete(d); else sel.add(d); haptic('select'); render(); } }, String(dd)));
-      }
-      const n = [...sel].length;
-      fill(body, [
-        h('p', { class: 'hint' }, 'اضغط على الأيام اللي تغيّرت. بتتغيّر هي بس، ونظام النوبة بيضل متل ما هو.'),
-        segmented([{ value: 'home', label: 'إجازة — بكون بالبيت' }, { value: 'work', label: 'شغل زيادة' }], kind, (v) => { kind = v; sel = new Set(existing(kind)); render(); }),
-        h('div', { class: 'wk-nav lv-nav' },
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'الشهر السابق', onclick: () => { ym = addMonths(ym, -1); render(); } }, icon('chevR', 18)),
-          h('b', null, monthLabel(ym)),
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'الشهر الجاي', onclick: () => { ym = addMonths(ym, 1); render(); } }, icon('chevL', 18))),
-        h('div', { class: 'lv-grid lv-wk' }, Array.from({ length: 7 }, (_, i) => h('span', null, WEEK_SHORT[(WEEK_START + i) % 7]))),
-        h('div', { class: 'lv-grid' }, cells),
-        h('div', { class: 'lv-leg' }, h('span', null, h('i', { class: 'h' }), 'بالبيت'), h('span', null, h('i', { class: 'w' }), 'بالشغل'), h('span', null, h('i', { class: 'pick' }), kind === 'home' ? 'إجازة' : 'شغل زيادة')),
-        h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'السبب (اختياري)'), h('input', { type: 'text', value: reason, maxlength: '80', placeholder: kind === 'home' ? 'مثلاً: مذاكرة تشريح' : 'مثلاً: تبديل مع زميل', oninput: (e) => { reason = e.target.value; } })),
-        h('button', { type: 'button', class: 'btn block', onclick: () => {
-          const clear = existing(kind).filter((d) => !sel.has(d));
-          if (sel.size) setShiftOverrides([...sel], kind, reason.trim());
-          if (clear.length) setShiftOverrides(clear, null);
-          haptic('success');
-          toast(n ? `${n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : `${n} أيام`} ${kind === 'home' ? 'إجازة' : 'شغل زيادة'} — النوبة ما تغيّرت` : 'رجعت الأيام متل النوبة');
-          close(); onDone?.();
-        } }, n ? `احفظ — ${n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : `${n} أيام`}` : 'احفظ'),
-      ]);
-    };
-    render();
-  }, { tall: true });
-}
+export { openLeaveSheet } from './views/workMonth.js';
 
 /* ---------- مشاركة الجدول: صورة بنفس شكل التطبيق الغامق ---------- */
 const SKEY = 'manz:calShare';
@@ -132,9 +78,9 @@ export function openCalendarShare(fromMonth, preset = null) {
     const build = () => fill(body, [
       segmented([{ value: 1, label: 'هالشهر' }, { value: 2, label: 'هالشهر والجاي' }, { value: 3, label: '3 أشهر' }], o.months, (v) => { set('months', v); build(); }),
       h('div', { class: 'group rows', style: { margin: '10px 0' } },
-        store.state.settings.shift?.enabled ? toggleRow({ ic: 'briefcase', title: 'أيام الشغل والبيت', checked: o.shift, onChange: (v) => set('shift', v) }) : null,
+        (store.state.settings.shift?.enabled||store.state.settings.shift?.periods?.length) ? toggleRow({ ic: 'briefcase', title: 'أيام الشغل والبيت', checked: o.shift, onChange: (v) => set('shift', v) }) : null,
         toggleRow({ ic: 'graduation-cap', title: 'المذاكرات', sub: 'اللي بأيام الشغل بتطلع بالأحمر', checked: o.exams, onChange: (v) => set('exams', v) }),
-        store.state.settings.shift?.enabled ? toggleRow({ ic: 'house', title: 'الإجازات', checked: o.leaves, onChange: (v) => set('leaves', v) }) : null,
+        (store.state.settings.shift?.enabled||store.state.settings.shift?.periods?.length) ? toggleRow({ ic: 'house', title: 'الإجازات', checked: o.leaves, onChange: (v) => set('leaves', v) }) : null,
         toggleRow({ ic: 'moon', title: 'الصيام', checked: o.fasting, onChange: (v) => set('fasting', v) }),
         toggleRow({ ic: 'list-check', title: 'عدد المهام بكل يوم', checked: o.tasks, onChange: (v) => set('tasks', v) }),
         toggleRow({ ic: 'calendar-day', title: 'الأحداث والمناسبات', checked: o.events, onChange: (v) => set('events', v) }),
@@ -166,7 +112,7 @@ export async function calendarImage(fromMonth, o) {
   const to = iso(new Date(ly, lm - 1, daysInMonth(ly, lm - 1)));
   const W = 1080, P = 48, GAP = 10, CW = (W - P * 2 - GAP * 6) / 7, CH = 112;
   const meta = months.map((ym) => { const [y, m] = ym.split('-').map(Number); const off = (new Date(y, m - 1, 1).getDay() - WEEK_START + 7) % 7; const dim = daysInMonth(y, m - 1); return { ym, y, m, off, dim, rows: Math.ceil((off + dim) / 7) }; });
-  const shiftOnOk = o.shift && store.state.settings.shift?.enabled;
+  const shiftOnOk = o.shift && (store.state.settings.shift?.enabled || store.state.settings.shift?.periods?.length);
   const conflicts = shiftOnOk && o.exams ? conflictsBetween(from, to) : [];
   const list = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {

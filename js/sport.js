@@ -100,7 +100,7 @@ export function workoutStreakWeeks(today) {
 // تمرين اليوم من البرنامج (إن وجد). بأيام الشغل: تمرين خفيف 20 دقيقة بداله (إذا مفعّل)
 export function plannedWorkout(day) {
   const prog = (sp().programs || []).find((p) => p.active);
-  const work = Boolean(store.state.settings.shift?.enabled) && shiftOn(day)?.kind === 'work';
+  const work = shiftOn(day)?.kind === 'work';
   if (work && sp().profile?.workLight !== false && prog) {
     const t = PROGRAM_TEMPLATES.light20;
     return { program: { ...prog, name: t.name }, day: t.days[0], light: true };

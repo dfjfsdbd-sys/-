@@ -1,3 +1,4 @@
+import {workActions,monthWorkNote} from './workMonth.js';
 // الخطة: الأسبوع (يوم يوم مع التقدّم)، الشهر (تقويم بالنوبات والمواعيد)، والأهداف
 import { h, icon, badge, ring, bar, fill, openSheet, toast, haptic, segmented } from '../ui.js';
 import { store, uid } from '../store.js';
@@ -21,7 +22,7 @@ import { renderProjectsInline } from './projects.js';
 import { weekView } from './planweek.js';
 import { bagList } from '../bag.js';
 import { openBag } from './bag.js';
-import { calLayers, toggleCalLayer, CAL_LAYERS, dayInfo, fastTag, fastNames, conflictsBetween, examShort, remindArrange, makeLeave, openLeaveSheet, openCalendarShare } from '../calendar.js';
+import { calLayers, toggleCalLayer, CAL_LAYERS, dayInfo, fastTag, fastNames, conflictsBetween, examShort, remindArrange, openLeaveSheet, openCalendarShare } from '../calendar.js';
 import { fastedOn } from '../fasting.js';
 import { hijriDate } from '../dates.js';
 
@@ -36,6 +37,7 @@ export function renderPlan(ctx) {
   const root = h('div', { class: 'plan' });
   root.append(h('header', { class: 'page-head' }, h('h1', null, 'التخطيط'),
     h('div', { class: 'head-actions' },
+      mode === 'month' ? workActions(month,today,()=>ctx.refresh()) : null,
       mode === 'month' ? h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'شارك الجدول', onclick: () => openCalendarShare(month || today.slice(0, 7)) }, icon('share-nodes', 18)) : null,
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'أضف', onclick: () => openActions('أضف', [{ icon: 'plus', label: 'مهمة', run: () => openCapture() }, { icon: 'calendar-plus', label: 'حدث (موعد، مناسبة، سفر)', run: () => openEventForm(null, {}) }]) }, icon('plus', 20)))));
   root.append(h('div', { style: { padding: '4px 16px 0' } }, segmented([{ value: 'week', label: 'الأسبوع' }, { value: 'month', label: 'الشهر' }, { value: 'year', label: 'السنة' }, { value: 'goals', label: 'الأهداف' }, { value: 'projects', label: 'المشاريع' }], mode, (v) => { mode = v; ctx.refresh(); })));
@@ -64,7 +66,7 @@ function monthView(ctx, today) {
   const cells = [];
   for (let i = 0; i < offset; i++) cells.push(h('span', { class: 'mc3 out' }));
   const L = calLayers();
-  const shOn = Boolean(store.state.settings.shift?.enabled);
+  const shOn = Boolean(store.state.settings.shift?.enabled||store.state.settings.shift?.periods?.length);
   for (let dd = 1; dd <= dim; dd++) {
     const d = iso(new Date(y, m - 1, dd));
     const info = dayInfo(d);
@@ -111,6 +113,7 @@ function monthView(ctx, today) {
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'الشهر السابق', onclick: () => { month = addMonths(month, -1); ctx.refresh(); } }, icon('chevR', 20)),
       h('button', { type: 'button', class: 'wk-label', onclick: () => { month = today.slice(0, 7); selDay = today; ctx.refresh(); } }, h('b', null, monthLabel(month)), h('small', null, month === today.slice(0, 7) ? 'هذا الشهر' : 'اضغط للرجوع لهالشهر')),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'الشهر الجاي', onclick: () => { month = addMonths(month, 1); ctx.refresh(); } }, icon('chevL', 20))),
+    monthWorkNote(month,today,()=>ctx.refresh()),
     h('div', { class: 'mc3-wrap' },
       h('div', { class: 'mc3-grid mc3-week' }, Array.from({ length: 7 }, (_, i) => h('span', null, WEEK_SHORT[(WEEK_START + i) % 7]))),
       h('div', { class: 'mc3-grid' }, cells),
@@ -145,10 +148,11 @@ function dayPanel(ctx, d, today) {
       h('p', null, h('b', null, 'إنت بالشغل بهاليوم'), ` وعندك ${examShort(info.exams[0])}. رتّب قبل ما تطلع: احكي مع الدكتور تعملها قبل، أو خد إجازة.`),
       h('div', { class: 'cl-wa' },
         d >= today ? h('button', { type: 'button', class: 'btn small secondary', onclick: () => remindArrange(d, info.exams[0]) }, icon('bell', 13), 'ذكّرني رتّب') : null,
-        h('button', { type: 'button', class: 'btn small', onclick: () => makeLeave([d], examShort(info.exams[0])) }, icon('house', 13), 'خلّيه إجازة'))) : null,
+        h('button', { type: 'button', class: 'btn small', onclick: () => openLeaveSheet(d,()=>ctx.refresh(),examShort(info.exams[0])) }, icon('house', 13), 'خلّيه إجازة'))) : null,
     evs.map((e) => h('button', { type: 'button', class: 'dp3-row', style: { '--c': evColor(e) }, onclick: () => openEv(e) },
       h('span', { class: 'dp3-k' }, (EVENT_KINDS[e.kind] || EVENT_KINDS.other).name), h('span', { class: 'dp3-t' }, e.title), h('small', null, e.time ? time12(e.time) : e.span ? 'سفر' : ''))),
     list.length ? h('div', { class: 'trows' }, list.map((t) => taskRow(t, d, { onOpen: (x) => openTaskSheet(x.id, d), today }))) : (!evs.length ? h('p', { class: 'muted', style: { padding: '4px 2px 8px' } }, d < today ? 'ما كان في شي بهاليوم.' : 'فاضي — خطط إله.') : null),
+    d < today && sh ? h('div',{class:'dp3-add'},h('button',{type:'button',onclick:()=>openLeaveSheet(d,()=>ctx.refresh())},icon('house',13),'تعديل الدوام')):null,
     d >= today ? h('div', { class: 'dp3-add' },
       h('button', { type: 'button', onclick: () => openCapture({ date: d }) }, icon('plus', 13), 'مهمة'),
       h('button', { type: 'button', onclick: () => openEventForm(null, { date: d }) }, icon('calendar-plus', 13), 'حدث'),

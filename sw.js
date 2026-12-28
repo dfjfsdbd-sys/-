@@ -11,7 +11,7 @@
      التطبيق بيطلعلك «في نسخة جديدة — حدّث».
    ================================================================ */
 
-const VERSION = '3.4.2';
+const VERSION = '3.5.0';
 const CACHE = `manzumati-${VERSION}`;
 const RUNTIME = 'manzumati-runtime';
 
@@ -20,7 +20,7 @@ const SHELL = [
   './icon-32.png', './icon-180.png', './icon-192.png', './icon-512.png', './maskable-192.png', './maskable-512.png',
   './css/app.css',
   './js/app.js', './js/store.js', './js/db.js', './js/ui.js', './js/icons.js', './js/dates.js', './js/prayer.js',
-  './js/shifts.js', './js/rewards.js', './js/tasks.js', './js/parse.js', './js/legacy.js', './js/worship.js', './js/adhkar.js', './js/views/adhkarTools.js', './js/views/fastLog.js',
+  './js/shifts.js', './js/views/workMonth.js', './js/views/nap.js', './js/rewards.js', './js/tasks.js', './js/parse.js', './js/legacy.js', './js/worship.js', './js/adhkar.js', './js/views/adhkarTools.js', './js/views/fastLog.js',
   './js/habits.js', './js/commit.js', './js/notify.js', './js/library.js', './js/youtube.js', './js/sport.js', './js/drive.js',
   './js/events.js', './js/libitems.js', './js/routine.js', './js/sleep.js',
   './js/data/adhkar.js', './js/data/quran-meta.js', './js/data/foods.js',

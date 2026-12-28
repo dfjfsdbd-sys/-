@@ -4,7 +4,7 @@ import { preparing,byDate } from './academics.js';
 // بنود المكتبة (مادة، سلسلة، كتاب بدروس) بتاخد «الوحدة التالية» لحالها وما بتتكرّر.
 import { store, uid } from './store.js';
 import { addDays, weekday } from './dates.js';
-import { shiftOn } from './shifts.js';
+import { shiftOn,scheduleAt } from './shifts.js';
 import { logicalToday } from './prayer.js';
 import { newTask } from './tasks.js';
 import { unitsFor, plannedUnits, makeLink, autoTitle, itemName } from './libitems.js';
@@ -13,8 +13,8 @@ export const HORIZON = 7;
 export const ROUTINE_TYPES = ['study', 'book', 'self', 'series', 'sport', 'general', 'break'];
 export const AUTO_SUBJECT = 'auto';
 
-export const shiftsEnabled = () => Boolean(store.state.settings.shift?.enabled);
-export const kindOn = (d) => (shiftsEnabled() ? shiftOn(d)?.kind || 'home' : 'home');
+export const shiftsEnabled = (day=logicalToday()) => Boolean(scheduleAt(day)?.enabled);
+export const kindOn = (d) => shiftOn(d)?.kind || 'home';
 export const routineItems = (kind) => store.state.routines?.[kind] || [];
 export const hasRoutine = () => routineItems('home').length + routineItems('work').length > 0;
 

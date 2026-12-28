@@ -1,10 +1,12 @@
+import {napButton} from './nap.js';
+import {openWorkMonth} from './workMonth.js';
 // صفحة «روتيني» (التبويب الأخير): لوحة يومك الثابت — النوبة، يومك على ساعة الـ24، الليلة،
 // روتين بكرة، وأغراض الشغل. والإعدادات صارت بزر ⚙ فوق.
 import { h, icon, openSheet, fill } from '../ui.js';
 import { store } from '../store.js';
 import { nowMinOfLogical, PERIODS, PERIOD_SKY, PERIOD_SHORT } from '../prayer.js';
 import { addDays, parseISO, WEEK_SHORT, WEEKDAYS, time12, fromMin, daysText, countText } from '../dates.js';
-import { shiftOn, shiftSummary, SHIFT_NAMES } from '../shifts.js';
+import { scheduleAt, shiftOn, shiftSummary, SHIFT_NAMES } from '../shifts.js';
 import { sleepCfg, sleepTimes, freeTotal, wakeLog, wakeStreak, isWorkDay, NAP_PERIODS } from '../sleep.js';
 import { isAndroid, phoneAlarmUrl } from '../alarm.js';
 import { kindOn, routineItems, itemOn, itemLabel, shiftsEnabled, AUTO_SUBJECT } from '../routine.js';
@@ -24,7 +26,7 @@ export function renderMyRoutine(ctx) {
   const today = ctx.today;
   return h('div', { class: 'mr' },
     shiftCard(ctx, today),
-    dayCard(ctx, today),
+    dayCard(ctx, today),napButton(),
     tonightCard(ctx, today),
     tomorrowCard(ctx, today),
     shiftsEnabled() ? bagCard(today) : null);
@@ -36,22 +38,22 @@ export function myRoutineActions(ctx) {
 /* ---------- النوبة ---------- */
 function shiftCard(ctx, today) {
   if (!shiftsEnabled()) {
-    return h('button', { type: 'button', class: 'group mr-sh off', onclick: () => ctx.open('settings/all') },
+    return h('button', { type: 'button', class: 'group mr-sh off', onclick: () => openWorkMonth(today.slice(0,7),today,()=>ctx.refresh()) },
       h('span', { class: 'mr-ic' }, icon('briefcase', 16)),
-      h('span', { class: 'mr-t' }, h('b', null, 'عندك نوبات بيت وشغل؟'), h('small', null, 'فعّلها من الإعدادات، وبيطلع هون وين إنت وكم باقي')), icon('chevL', 14));
+      h('span', { class: 'mr-t' }, h('b', null, 'عندك نوبات بيت وشغل؟'), h('small', null, 'فعّلها من تخطيط الشهر، وبيطلع هون وين إنت وكم باقي')), icon('chevL', 14));
   }
   const s = shiftOn(today);
   const sum = shiftSummary(today);
   if (!s || !sum) return null;
   const home = s.kind === 'home';
-  const pat = store.state.settings.shift.pattern || [];
+  const pat = scheduleAt(today)?.pattern || [];
   const otherLen = Number(pat.find((p) => p.kind !== s.kind)?.days) || 7;
   const first = addDays(today, -(s.dayNo - 1));
   const cells = Array.from({ length: s.length + otherLen }, (_, i) => { const d = addDays(first, i); return { d, k: shiftOn(d) }; });
   const sub = home
     ? `${s.last ? 'اليوم يوم التجهيز · ' : s.dayNo === s.length - 1 ? 'بكرة يوم التجهيز · ' : ''}${leaveText(today)}`
     : `بترجع عالبيت ${WEEKDAYS[parseISO(sum.nextDate || today).getDay()]}`;
-  return h('button', { type: 'button', class: `group mr-sh ${s.kind}`, onclick: () => ctx.open('settings/all') },
+  return h('button', { type: 'button', class: `group mr-sh ${s.kind}`, onclick: () => openWorkMonth(today.slice(0,7),today,()=>ctx.refresh()) },
     h('div', { class: 'mr-shh' },
       h('span', { class: 'mr-ic' }, icon(home ? 'house' : 'briefcase', 16)),
       h('span', { class: 'mr-t' }, h('b', null, `${SHIFT_NAMES[s.kind]} — اليوم ${s.dayNo} من ${s.length}`), h('small', null, sub)),
@@ -124,7 +126,7 @@ function tomorrowCard(ctx, today) {
   const tm = addDays(today, 1);
   const k = kindOn(tm);
   const items = routineItems(k).filter((it) => itemOn(it, tm)).sort((a, b) => PERIODS.indexOf(a.period) - PERIODS.indexOf(b.period));
-  const sh = shiftsEnabled() ? shiftOn(tm) : null;
+  const sh = shiftOn(tm);
   const label = sh ? (sh.kind === 'home' && sh.last ? 'يوم التجهيز' : SHIFT_NAMES[sh.kind]) : null;
   const any = routineItems('home').length + routineItems('work').length;
   return [

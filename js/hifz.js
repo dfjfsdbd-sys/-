@@ -45,7 +45,7 @@ function orderPages(plan) {
   else { for (let p = plan.start || TOTAL_PAGES; p >= 1; p--) out.push(p); for (let p = TOTAL_PAGES; p > (plan.start || TOTAL_PAGES); p--) out.push(p); }
   return out;
 }
-export const isWorkDay = (d) => Boolean(store.state.settings.shift?.enabled) && shiftOn(d)?.kind === 'work';
+export const isWorkDay = (d) => shiftOn(d)?.kind === 'work';
 export function amountOn(d) {
   const plan = hifzPlan();
   if (!plan) return 0;

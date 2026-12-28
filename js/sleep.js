@@ -19,7 +19,7 @@ export function sleepCfg() {
 }
 export const NAP_PERIODS = { fajr: 'بعد الفجر', dhuhr: 'بعد الظهر', asr: 'بعد العصر' };
 
-export const isWorkDay = (d) => Boolean(store.state.settings.shift?.enabled) && shiftOn(d)?.kind === 'work';
+export const isWorkDay = (d) => shiftOn(d)?.kind === 'work';
 
 // وقت الصحيان المطلوب بالدقائق من نص ليل اليوم المنطقي (بعد نص الليل = +1440)
 export function wakeTarget(day, c = sleepCfg()) {

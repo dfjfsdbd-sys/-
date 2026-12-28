@@ -6,7 +6,7 @@ import { store } from '../store.js';
 import { logicalToday, PERIODS, PERIOD_SKY } from '../prayer.js';
 import { MONTHS, SHORT_MONTHS, WEEKDAYS, WEEK_SHORT, addDays, parseISO, weekStartOf, weekDates, addMonths, time12, fromMin, countText, tasksText, shortDate, daysBetween } from '../dates.js';
 import { tasksOn, isDoneOn, periodOf, dayTaskStats, sortTasks, TAGS } from '../tasks.js';
-import { shiftOn } from '../shifts.js';
+import { shiftOn,scheduleAt } from '../shifts.js';
 import { sleepCfg, sleepTimes } from '../sleep.js';
 import { tintHex } from '../icons.js';
 import { unitsFor, plannedUnits } from '../libitems.js';
@@ -228,7 +228,7 @@ function dayCard(ctx, d, today, labels) {
   const f = dayFree(d, today);
   const open = openDays.has(d);
   const sub = list.length ? `${tasksText(list.length)}${doneN ? ` · أنجزت ${doneN}` : ''}` : sh?.kind === 'work' ? workText() : 'فاضي';
-  const leave = store.state.settings.shift?.leave;
+  const leave = scheduleAt(d)?.leave;
   const evs = eventsOn(d);
   return h('section', { class: `wv-day ${sh?.kind || ''}${isT ? ' today' : ''}` },
     h('div', { class: 'wv-dh' }, dateEl,
