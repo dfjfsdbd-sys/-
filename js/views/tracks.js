@@ -1,6 +1,7 @@
 // المكتبة: كل الأقسام بشاشة وحدة. فوق «الأساس» (العبادات والرياضة)، بعدها «الدراسة» (المواد والمذاكرات)،
 // وتحت شبكة بطاقات صغيرة بأغلفتها (صور عناصرك) لباقي الأقسام، وأزرار للأقسام الصغيرة.
 // بتضغط على القسم فبتنفتح صفحته، والعناصر جوّاتها بطاقات بصورها بعمودين.
+import {showDuas} from './duas.js';
 import { h, icon, bar, openActions } from '../ui.js';
 import { store } from '../store.js';
 import { prayersDone, prayerOn, allAdhkarLists, adhkarDone, adhkarSettings, wirdToday } from '../worship.js';
@@ -112,11 +113,15 @@ export function renderTracks(ctx) {
       tile({ c: '#e06a9e', ic: 'clapper', title: 'السلاسل', n: others.length, sub: nextOf(others) ? `التالية: ${nextOf(others)}` : 'دروس يوتيوب', pct: others.length ? avg(others, seriesProgress) : null, imgs: others.map(seriesImg), onClick: () => ctx.open('tracks/sec/series') }),
       tile({ c: '#c08a4e', ic: 'book', title: 'الكتب', n: s.books.length, sub: reading ? reading.name : 'اللي عم تقرأها', pct: reading ? bookProgress(reading) : null, imgs: s.books.map((b) => b.image), onClick: () => ctx.open('tracks/sec/book') }),
       tile({ c: '#7bc39a', ic: 'compass', title: 'السلوك', n: hs.length, sub: hs.length ? `اليوم ${hOk} من ${hs.length}${best ? ` · ${best}` : ''}` : 'عاداتك', pct: hs.length ? hOk / hs.length : null, onClick: () => ctx.open('tracks/habits') }),
-      tile({ c: '#35b791', ic: 'brain', title: 'الحفظ', sub: hz?.portion ? `جديد ص ${hz.portion.pages[0]}` : hst.pages ? `${hst.pages} صفحة محفوظة` : 'ابدأ خطة حفظ', pct: hst.pages ? hst.pages / 604 : null, onClick: () => ctx.open('tracks/hifz') }),
+      tile({ c: '#35b791', ic: 'brain', title: 'حفظ القرآن', sub: hz?.portion ? `جديد ص ${hz.portion.pages[0]}` : hst.pages ? `${hst.pages} صفحة محفوظة` : 'ابدأ خطة حفظ', pct: hst.pages ? hst.pages / 604 : null, onClick: () => ctx.open('tracks/hifz') }),
       female ? careTile : fastTile),
+    h('div',{class:'lib-tools'},
+      h('button',{type:'button',style:{'--c':'#b7adff'},onclick:()=>showDuas(ctx)},icon('hands-praying',23),'الأدعية'),
+      h('button',{type:'button',style:{'--c':'#61d5b4'},onclick:()=>showDuas(ctx,'counter')},icon('beads',23),'العدّاد')),
+    h('button',{type:'button',class:'lib-poems',onclick:()=>ctx.open('tracks/texts')},icon('pen',18),'حفظ القصائد والنصوص',
+      h('small',{},s.textMemory.some(x=>x.review&&x.review<=today)?'حان وقت المراجعة':s.textMemory.length||''),icon('chevL',13)),
     h('div', { class: 'lb-pills' },
       female ? h('button', { type: 'button', style: { '--c': '#e8c46a' }, onclick: () => ctx.open('tracks/fasting') }, icon('moon', 13), 'الصيام') : null,
-      h('button', { type: 'button', style: { '--c': '#6F86D9' }, onclick: () => ctx.open('tracks/duas') }, icon('hands', 13), female ? 'الأدعية' : 'الأدعية والعدّاد'),
       h('button', { type: 'button', style: { '--c': '#4cb8d4' }, onclick: () => { setPlanMode('projects'); ctx.go('plan'); } }, icon('diagram-project', 13), 'المشاريع'),
       h('button', { type: 'button', style: { '--c': '#8a8a99' }, onclick: addMenu }, icon('plus', 13), 'أضف')));
 }

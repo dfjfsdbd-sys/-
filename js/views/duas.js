@@ -6,6 +6,7 @@ import { DUAS, DHIKRS, DUA_TIMES } from '../data/duas.js';
 import { award } from '../rewards.js';
 
 let tab = 'counter';
+export function showDuas(ctx,section='duas'){tab=section;ctx.open('tracks/duas')}
 let filter = 'fav';
 const dhikrById = (id) => DHIKRS.find((x) => x.id === id) || DHIKRS[0];
 export const dhikrCount = (day, id) => store.state.dhikr?.counts?.[day]?.[id] || 0;

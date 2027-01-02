@@ -5,7 +5,7 @@ import { store } from '../store.js';
 import { PRAYERS, PRAYER_NAMES, adhanFor, nowMinOfLogical } from '../prayer.js';
 import { addDays, weekStartOf, toMin, daysText, countText, inDaysText, daysBetween } from '../dates.js';
 import { tasksOn, isDoneOn } from '../tasks.js';
-import { prayerOn, pagesReadOn, adhkarDone, adhkarProgress, adhkarSettings, allAdhkarLists, wirdToday } from '../worship.js';
+import { prayerOn, pagesReadOn, adhkarDone, adhkarProgress, adhkarSettings, allAdhkarLists, plannedPages } from '../worship.js';
 import { activeHabits, habitScore, passThreshold } from '../habits.js';
 import { shiftOn } from '../shifts.js';
 import { muhasabaDone, openMuhasaba } from './muhasaba.js';
@@ -25,7 +25,7 @@ function hideWeak(ws, key) {
   });
 }
 
-const ON_TIME = new Set(['ontime', 'jamaah', 'sunnah']);
+const PERFORMED = new Set(['ontime', 'jamaah', 'sunnah', 'late', 'qada']);
 const range = (a, b) => { const out = []; for (let d = a; d <= b; d = addDays(d, 1)) out.push(d); return out; };
 
 // كم صلاة صار وقتها بيوم (اليوم: لحد هلّق)
@@ -37,7 +37,7 @@ function duePrayers(d, today) {
 
 /* ---------- المجالات ---------- */
 const AREAS = [
-  { key: 'prayers', short: 'الصلوات', name: 'الصلوات بوقتها', ic: 'mosque', c: '#35b791', go: 'tracks/worship' },
+  { key: 'prayers', short: 'الصلوات', name: 'الصلوات المؤدّاة', ic: 'mosque', c: '#35b791', go: 'tracks/worship' },
   { key: 'quran', short: 'الختمة', name: 'القرآن', ic: 'quran', c: '#35b791', run: () => openKhatma() },
   { key: 'adhkar', short: 'الأذكار', name: 'الأذكار', ic: 'hands', c: '#35b791', go: 'tracks/worship' },
   { key: 'study', short: 'الدراسة', name: 'الدراسة', ic: 'grad', c: '#4a9ee0', go: 'tracks/study', tags: ['study'] },
@@ -51,12 +51,13 @@ function areaOn(a, days, today) {
   const s = store.state;
   let done = 0, total = 0, sub = '';
   if (a.key === 'prayers') {
-    for (const d of days) for (const k of duePrayers(d, today)) { total += 1; if (ON_TIME.has(prayerOn(d, k))) done += 1; }
+    for (const d of days) for (const k of duePrayers(d, today)) { total += 1; if (PERFORMED.has(prayerOn(d, k))) done += 1; }
     sub = `${done} من ${total}`;
   } else if (a.key === 'quran') {
-    const per = wirdToday(today).target || s.settings.quranDaily || 10;
-    for (const d of days) done += pagesReadOn(d);
-    total = per * days.length;
+    for (const d of days) {
+      done += Number(pagesReadOn(d)) || 0;
+      if (d >= (s.settings.appStartDay||d) || pagesReadOn(d)) total += plannedPages(d,s);
+    }
     if (!s.quran.plan && !s.quran.core && !done) total = 0;
     sub = `${done} من ${total} ص`;
   } else if (a.key === 'adhkar') {
@@ -106,7 +107,7 @@ export function weakTop(today) {
   const logged = past.filter((d) => PRAYERS.some((k) => prayerOn(d, k)));
   let worst = null;
   for (const k of PRAYERS) {
-    const miss = logged.filter((d) => !ON_TIME.has(prayerOn(d, k)));
+    const miss = logged.filter((d) => !PERFORMED.has(prayerOn(d, k)));
     if (miss.length >= 2 && (!worst || miss.length > worst.miss.length)) worst = { k, miss };
   }
   if (worst) {
@@ -114,8 +115,8 @@ export function weakTop(today) {
     out.push({
       key: `pr:${worst.k}`,
       sev: worst.miss.length / Math.max(1, logged.length) + (worst.k === 'fajr' ? 0.15 : 0.1),
-      t: `صلاة ${PRAYER_NAMES[worst.k]} بوقتها ${logged.length - worst.miss.length} من ${logged.length}`,
-      s: work ? `${work === worst.miss.length ? 'كل اللي فاتوا' : `${work} من اللي فاتوا`} بأيام الشغل` : `فاتتك ${countText(worst.miss.length, ['مرة', 'مرتين', 'مرات', 'مرة'])} هالأسبوع`,
+      t: `صلاة ${PRAYER_NAMES[worst.k]} ${logged.length - worst.miss.length} من ${logged.length}`,
+      s: work ? `${work === worst.miss.length ? 'كل اللي فاتوا' : `${work} من اللي فاتوا`} بأيام الشغل` : `باقي ${countText(worst.miss.length, ['مرة', 'مرتين', 'مرات', 'مرة'])} هالأسبوع`,
       fix: worst.k === 'fajr' ? { ic: 'moon', label: 'رتّب نومك على دورات', go: 'settings/sleep' } : { ic: 'mosque', label: 'افتح الصلوات', go: 'tracks/worship' },
     });
   }
@@ -141,8 +142,7 @@ export function weakTop(today) {
   for (const a of areaStats(today)) {
     if (a.key === 'prayers' || a.pct == null || a.pct >= 0.6 || a.total < 2) continue;
     if (a.key === 'quran') {
-      const w = wirdToday(today);
-      out.push({ key: 'ar:quran', sev: 1 - a.pct, t: `ورد القرآن ${a.done} من ${a.total} صفحة`, s: w.plan ? `الختمة متأخرة — الورد اليومي صار ${w.target}` : 'هالأسبوع لحد هلّق', fix: { ic: 'quran', label: 'افتح الختمة', run: () => openKhatma() } });
+      out.push({ key: 'ar:quran', sev: 1 - a.pct, t: `ورد القرآن ${a.done} من ${a.total} صفحة`, s: 'مجموع الأهداف اليومية لهالأسبوع', fix: { ic: 'quran', label: 'افتح الختمة', run: () => openKhatma() } });
     } else if (a.key === 'habits') {
       const th = passThreshold();
       let low = null;
@@ -167,7 +167,7 @@ export function strengthsOf(today) {
   const out = [];
   const past = days.filter((d) => d < today);
   if (past.length >= 2) {
-    for (const k of PRAYERS) if (past.every((d) => ON_TIME.has(prayerOn(d, k)))) out.push(`${PRAYER_NAMES[k]} ${past.length}/${past.length}`);
+    for (const k of PRAYERS) if (past.every((d) => PERFORMED.has(prayerOn(d, k)))) out.push(`${PRAYER_NAMES[k]} ${past.length}/${past.length}`);
     for (const l of allAdhkarLists()) if (adhkarSettings(l.id).enabled && past.every((d) => adhkarDone(d, l.id))) out.push(`${l.short || l.name} كل يوم`);
     const nights = past.filter((d) => muhasabaDone(d)).length;
     if (nights >= Math.max(2, past.length - 1)) out.push(`المحاسبة ${nights} ليالي`);

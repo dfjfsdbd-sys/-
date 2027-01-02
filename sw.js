@@ -11,7 +11,7 @@
      التطبيق بيطلعلك «في نسخة جديدة — حدّث».
    ================================================================ */
 
-const VERSION = '3.5.0';
+const VERSION = '3.5.1';
 const CACHE = `manzumati-${VERSION}`;
 const RUNTIME = 'manzumati-runtime';
 
@@ -31,7 +31,7 @@ const SHELL = [
   './js/views/tracks.js', './js/views/progress.js', './js/views/commit.js', './js/views/rewards.js',
   './js/views/sport.js', './js/views/settings.js', './js/views/taskopen.js', './js/views/khatma.js', './js/views/muhasaba.js', './js/views/morning.js', './js/views/donesheets.js',
   './js/views/eventform.js', './js/views/review.js', './js/views/routine.js', './js/views/sleepview.js',
-  './js/views/insight.js', './js/views/exams.js', './share.html', './js/hifz.js', './js/views/hifz.js', './js/alarm.js', './js/views/bedside.js',
+  './js/views/insight.js', './js/views/exams.js', './share.html', './js/hifz.js', './js/views/hifz.js', './js/views/texts.js', './js/alarm.js', './js/views/bedside.js',
   './js/projects.js', './js/views/projects.js', './js/fasting.js', './js/views/fasting.js', './js/data/duas.js', './js/views/duas.js',
   './js/suggest.js', './js/views/ytshare.js', './js/qaudio.js', './js/badges.js', './js/views/badges.js', './js/views/lock.js',
   './js/care.js', './js/views/care.js', './js/shopping.js',

@@ -1,6 +1,6 @@
 // حماية البيانات: إذا التطبيق ما قدر يقرا بياناتك، أو رجعت فاضية على جهاز كان فيه بيانات،
 // ما منكتب ولا شي فوقها، ومنعرض شاشة فيها: جرّب كمان، أو رجّع من النسخ التلقائية / ملف / درايف.
-import { h, icon, fill, toast } from '../ui.js';
+import { confirmSheet, h, icon, fill, toast } from '../ui.js';
 import { store, defaultState, hasContent, listSnapshots, localBackup, isBackup } from '../store.js';
 import { isLegacyBackup, fromLegacy } from '../legacy.js';
 import { peekRemote, driveError, clearPendingSync } from '../drive.js';
@@ -15,7 +15,7 @@ export function lastActiveDay(d) {
 }
 export function snapSummary(d) {
   const last = lastActiveDay(d);
-  return [`${d?.tasks?.length || 0} مهمة`, `${d?.subjects?.length || 0} مادة`, `${Object.keys(d?.prayers?.log || {}).length} يوم صلوات`, last ? `آخر نشاط ${shortDate(last)}` : null].filter(Boolean).join(' · ');
+  return [`${d?.tasks?.length || 0} مهمة`, `${d?.subjects?.length || 0} مادة`, d?.textMemory?.length ? d.textMemory.length+' نص للحفظ' : null, `${Object.keys(d?.prayers?.log || {}).length} يوم صلوات`, last ? `آخر نشاط ${shortDate(last)}` : null].filter(Boolean).join(' · ');
 }
 
 function overlay(build) {
@@ -89,8 +89,8 @@ export function recoveryScreen() {
           await restoreData(remote.data);
         } catch (e) { toast(driveError(e), { kind: 'warn' }); }
       } }, icon('cloud', 14), ' رجّع من درايف'),
-      h('button', { type: 'button', class: 'wl-alt rc-new', onclick: () => {
-        if (!confirm('تبدأ من جديد بلا بيانات؟ (النسخ التلقائية بتضل محفوظة)')) return;
+      h('button', { type: 'button', class: 'wl-alt rc-new', onclick: async () => {
+        if (!await confirmSheet('تبدأ من جديد بلا بيانات؟','النسخ التلقائية بتضل محفوظة.','ابدأ من جديد')) return;
         restoreData(defaultState(), true);
       } }, 'ابدأ من جديد'),
       fileIn,

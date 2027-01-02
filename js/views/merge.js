@@ -6,7 +6,7 @@ import { driveCfg, pauseForComparison, peekRemote, driveError } from '../drive.j
 import { snapSummary } from './recovery.js';
 
 const groups = { conflict: 'مختلف', missing: 'بالنسخة فقط', local: 'بالجهاز فقط', same: 'متطابق' };
-const totals = { fasts: 'أيام قضاء الصيام المتبقية', days: 'أيام مسجّلة', complete: 'أيام التعهّد المكتملة', points: 'النقاط', penalties: 'عقوبات معلّقة', tasks: 'المهام', qada: 'صلوات للقضاء' };
+const totals = { fasts: 'أيام قضاء الصيام المتبقية', days: 'أيام مسجّلة', complete: 'أيام التعهّد المكتملة', points: 'النقاط', penalties: 'عقوبات معلّقة', tasks: 'المهام', qada: 'رصيد القضاء مع غير المسجّل' };
 const errors = {
   invalid: 'ملف النسخة ناقص أو فيه بيانات غير صالحة.',
   duplicate: 'في معرّف مكرّر. ما رح نخلط السجلّين.',

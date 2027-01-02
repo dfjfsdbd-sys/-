@@ -179,7 +179,7 @@ function head(ctx, today) {
     h('div', null,
       h('h1', null, `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`),
       h('p', null, hijriDate(today, { day: 'numeric', month: 'long', year: 'numeric' }), shiftChip)),
-    h('button', { type: 'button', class: 'dh-lvl', onclick: () => ctx.go('progress'), 'aria-label': 'الإنجاز' },
+    h('button', { type: 'button', class: 'dh-lvl', onclick: () => ctx.go('progress'), 'title': 'الإنجاز' },
       h('b', { style: { '--p': Math.round(lv.pct * 100) } }, String(lv.level)),
       h('span', null, h('strong', null, `+${pointsOn(today)}`), 'اليوم')));
 }
@@ -207,7 +207,7 @@ function orbit(today, items) {
     h('div', { class: 'orbit-prs' }, PRAYERS.map((k) => {
       const st = prayerOn(today, k);
       const ok = st && st !== 'missed';
-      return h('button', { type: 'button', class: `opr${ok ? ' ok' : ''}${st === 'missed' ? ' miss' : ''}${np.key === k && !ok ? ' next' : ''}`, onclick: () => openPrayerSheet(today, k), 'aria-label': `صلاة ${PRAYER_NAMES[k]}` },
+      return h('button', { type: 'button', class: `opr${ok ? ' ok' : ''}${st === 'missed' ? ' miss' : ''}${np.key === k && !ok ? ' next' : ''}`, onclick: () => openPrayerSheet(today, k), 'title': `صلاة ${PRAYER_NAMES[k]}` },
         h('span', { class: 'opr-ic' }, icon(ok ? 'check' : st === 'missed' ? 'close' : 'mosque', 15)),
         h('b', null, PRAYER_NAMES[k]), h('small', null, ok && st !== 'ontime' ? PRAYER_STATUS[st]?.short : time12(a[k])));
     })),
@@ -296,7 +296,7 @@ function stations(today, items) {
     const block = h('section', { class: `st3${now ? ' now' : ''}${past ? ' past' : ''}${late ? ' late' : ''}${list.length || shops || sun ? '' : ' empty'}`, style: { '--sk': PERIOD_SKY[k] }, 'data-period': k },
       h('div', { class: 'st3-h' },
         h('span', { class: 'st3-dot' }), h('span', { class: 'st3-nm' }, STATION_NAMES[k]), prChip, ...badges,
-        h('button', { type: 'button', class: 'st3-tm', onclick: () => openCapture({ date: today, period: k }), 'aria-label': `أضف مهمة ${STATION_NAMES[k]}` }, `${time12(fromMin(p[k].from))} — ${time12(fromMin(p[k].to))}`)),
+        h('button', { type: 'button', class: 'st3-tm', onclick: () => openCapture({ date: today, period: k }), 'aria-label': `أضف مهمة ${STATION_NAMES[k]} ${time12(fromMin(p[k].from))} — ${time12(fromMin(p[k].to))}` }, `${time12(fromMin(p[k].from))} — ${time12(fromMin(p[k].to))}`)),
       list.length ? h('div', { class: 'st3-list' }, list.map((x) => card(x, today))) : null,
       shops, sun);
     // اقتراحات للفراغ: بأول فترة جاية فيها نص ساعة فاضية أو أكتر
@@ -408,7 +408,7 @@ function bagCard(today) {
         const ok = Boolean(bs.run[i.id]);
         return h('div', { class: `shp-it${ok ? ' ok' : ''}` },
           h('button', { type: 'button', class: 'shp-cb', 'aria-label': ok ? 'رجّعه' : 'جهّزته', onclick: () => { const on = toggleBagItem(i.id, today); haptic(on ? 'success' : 'select'); } }, ok ? icon('check', 11) : null),
-          h('span', { class: 'shp-tx' }, i.text),
+          h('button', { type:'button', class:'shp-tx', 'aria-pressed':String(ok), onclick:()=>toggleBagItem(i.id,today) }, i.text),
           qtyOf(i) ? h('em', null, `×${qtyOf(i)}`) : null);
       }),
       h('div', { class: 'shp-ft' },
@@ -611,10 +611,10 @@ function card(x, today, { backlogMode = false } = {}) {
     onclick: (e) => { e.stopPropagation(); if(x.kind==='fast'||x.kind==='adhkar')return openItem(x,today); if (isHabit) { openHabitLog(today, x.hb.id); return; } if (x.done) uncomplete(x, today); else { el.classList.add('just-done'); setTimeout(() => complete(x, today), 220); } },
   }, isHabit && !x.done ? h('span', { class: 'tc-pct' }, x.score != null ? `${Math.round(x.score * 100)}` : '٪') : icon('check', 18));
   const el = h('div', {
-    class: `task-card${x.done ? ' is-done' : ''}${x.kind === 'muhasaba' ? ' is-night' : ''}`, role: 'button', tabindex: '0',
+    class: `task-card${x.done ? ' is-done' : ''}${x.kind === 'muhasaba' ? ' is-night' : ''}`,
     style: { '--task-accent': c, '--card-tint': `color-mix(in srgb, ${c} 10%, transparent)` },
   }, avatar,
-  h('div', { class: 'task-info' }, h('div', { class: 'task-title' }, h('span', null, titleOf(x)), ...chips), h('div', { class: 'task-meta-preview' }, meta)),
+  h('div', { class: 'task-info', role:'button', tabindex:'0', onkeydown:e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();openItem(x,today)}} }, h('div', { class: 'task-title' }, h('span', null, titleOf(x)), ...chips), h('div', { class: 'task-meta-preview' }, meta)),
   check);
   // ضغطة مطوّلة: المهمة العادية (مش المتكرّرة) بترتفع — إذا حرّكتها بتنسحب لفترة تانية، وإذا فلتّها بلا تحريك بتنفتح للتعديل متل قبل.
   // التلقائية (الورد، الصيام…) والمتكرّرة: الضغطة المطوّلة بتفتح خياراتها متل قبل.

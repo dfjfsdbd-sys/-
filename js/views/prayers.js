@@ -2,13 +2,13 @@
 import { h, icon, toast, haptic, toggleRow, openSheet, fill } from '../ui.js';
 import { store } from '../store.js';
 import { logicalToday, adhanFor, PRAYERS, PRAYER_NAMES, PERIOD_SKY } from '../prayer.js';
-import { prayerOn, setPrayer, PRAYER_STATUS } from '../worship.js';
+import { prayerOn, PRAYER_STATUS } from '../worship.js';
 import { time12, countText, daysText, dayLabel, minutesText } from '../dates.js';
 import {
   SUNNAH_SLOTS, EXTRA_SLOTS, sunnahOn, QADA_PRAYERS, qada, qadaAdd, qadaPrayersTotal, qadaAutoOn,
   unloggedAsk, markAsked, QABLIYYA, sunnahRemindCfg, setSunnahRemind,
 } from '../fasting.js';
-import { invalidateDay } from '../commit.js';
+import { changePrayer } from '../qada.js';
 import { committedList, dueOn, sunnaDone, isCommitted } from '../sunan.js';
 import { secTitle } from './components.js';
 import { weekPct } from '../khushu.js';
@@ -31,13 +31,17 @@ export function askCard(today) {
   const a = unloggedAsk(today);
   if (!a) return null;
   const one = a.keys.length === 1;
-  const set = (v) => {
-    let added = 0;
-    for (const k of a.keys) if (setPrayer(a.day, k, v) === 'added') added += 1;
-    invalidateDay(a.day);
-    markAsked(a.day);
-    haptic(v === 'missed' ? 'warn' : 'success');
-    toast(v === 'missed' ? (added ? `انضافت للقضاء: ${namesJoin(a.keys)}` : 'تسجّلت فايتة') : 'تقبّل الله');
+  const set = async v => {
+    try {
+      await store.checkedEdit(s => {
+        if (a.day >= logicalToday() || a.keys.some(k => s.prayers.log[a.day]?.[k])) throw Error('changed');
+        for (const k of a.keys) changePrayer(s, a.day, k, v, today);
+        (s.qada.asked ||= {})[a.day] = true;
+      });
+      haptic(v === 'missed' ? 'warn' : 'success');
+      toast(v === 'missed' ? 'تأكّد الفوات · ' + namesJoin(a.keys) + ' · الرصيد ' + qadaPrayersTotal() : 'تقبّل الله · تحدّث سجلّ مبارح',
+        {duration:5500, action:'راجع الرصيد', onAction:()=>openQadaSheet()});
+    } catch { toast('تعذّر تسجيل الصلوات. راجع السجل وجرّب مجددًا.', {kind:'warn'}); }
   };
   return h('div', { class: 'wp-ask' },
     h('div', { class: 'wp-aq' }, icon('circle-question', 15),
@@ -64,7 +68,7 @@ export function renderPrayers(ctx) {
   root.append(secTitle('القضاء', { ic: 'rotate-left' }), qadaCard(today),
     h('div', { class: 'group rows', style: { marginTop: '10px' } },
       paymentHistory(),
-      toggleRow({ title: '«فاتتني» بتنضاف للقضاء لحالها', sub: 'وإذا عدّلتها بعدين بتنشال', checked: qadaAutoOn(), onChange: (v) => store.update((s) => { s.settings.qadaAuto = v; }) }),
+      toggleRow({ title: 'أدرج الصلوات غير المسجّلة', sub: 'بعد انتهاء اليوم · «فاتتني» تنضاف دائمًا', checked: qadaAutoOn(), onChange: (v) => store.update((s) => { s.settings.qadaAuto = v; }) }),
       toggleRow({ title: 'ذكّرني أقضي مع الفرض', sub: 'بعد الأذان: «عليك قضاء ظهر»', checked: store.state.settings.qadaRemind !== false, onChange: (v) => store.update((s) => { s.settings.qadaRemind = v; }) }),
       toggleRow({ title: 'اقترح القضاء بوقت الفراغ', sub: 'بصفحة المهام، بالفترة الفاضية', checked: store.state.settings.qadaSuggest !== false, onChange: (v) => store.update((s) => { s.settings.qadaSuggest = v; }) }),
       h('button', { type: 'button', class: 'row', onclick: () => openQadaSheet(today, true) },
@@ -105,16 +109,27 @@ function prayerRow(day, k) {
     st ? h('span', { class: `pill ${st === 'missed' ? 'bad' : st === 'late' ? 'warn' : 'good'}` }, PRAYER_STATUS[st].label) : h('span', { class: 'pill' }, 'سجّل'));
 }
 
+function buttonReview(q) {
+  const dates = [...new Set(QADA_PRAYERS.flatMap(k => q.dates[k].filter(d => !prayerOn(d,k))))].sort();
+  return h('button',{type:'button',class:'btn secondary block',onclick:()=>{
+    openSheet('صلوات غير مسجّلة',(body,close)=>{
+      body.append(h('p',{class:'hint'},'ضمن الرصيد مؤقتًا. إذا كنت صلّيت، صحّح سجلّ اليوم حتى تنشال منه.'),
+        h('div',{class:'rows sheet-rows'},dates.map(day=>h('button',{type:'button',class:'row',onclick:()=>{close();openDaySheet(day)}},
+        h('span',{class:'row-main'},h('b',{class:'row-title'},day),h('small',{class:'row-sub'},namesJoin(QADA_PRAYERS.filter(k=>q.dates[k].includes(day)&&!prayerOn(day,k))))),icon('chevL',14)))));
+    });
+  }},icon('calendar',16),'مراجعة الأيام غير المسجّلة');
+}
 function qadaCard(today) {
-  const q = qada();
-  const total = qadaPrayersTotal();
+  const q = qada(today);
+  const total = Object.values(q.prayers).reduce((a,b)=>a+b,0);
   const lastAuto = [...(q.log || [])].reverse().find((e) => e.auto && e.delta > 0 && q.auto?.[`${e.d}:${e.kind}`]);
   const label = total === 1 ? 'صلاة عليك' : total === 2 ? 'صلاتين عليك' : total >= 3 && total <= 10 ? 'صلوات عليك' : 'صلاة عليك';
   return h('div', { class: `group wp-qd${total ? '' : ' zero'}` },
     h('div', { class: 'wp-qh' },
       h('b', { class: 'wp-qn num' }, String(total)),
-      h('span', null, h('b', null, total ? label : 'ما عليك قضاء'),
-        h('small', null, lastAuto ? `آخر وحدة انضافت لحالها: ${PRAYER_NAMES[lastAuto.kind]} ${dayLabel(lastAuto.d, today)}` : qadaAutoOn() ? 'الصلاة اللي بتعلّمها «فاتتني» بتنضاف هون لحالها' : 'زيد العدد من «عندك قضاء قديم؟»'))),
+      h('span', null, h('b', null, total ? (q.pending ? 'في رصيد القضاء' : label) : 'ما عليك قضاء'),
+        h('small', null, q.pending ? (total - q.pending) + ' مؤكدة · ' + q.pending + ' غير مسجّلة' : lastAuto ? `آخر وحدة انضافت لحالها: ${PRAYER_NAMES[lastAuto.kind]} ${dayLabel(lastAuto.d, today)}` : qadaAutoOn() ? 'الصلاة اللي بتعلّمها «فاتتني» بتنضاف هون لحالها' : 'زيد العدد من «عندك قضاء قديم؟»'))),
+    q.pending ? buttonReview(q) : null,
     total ? h('div', { class: 'wp-q5' }, QADA_PRAYERS.map((k) => {
       const n = q.prayers[k] || 0;
       return h('button', { type: 'button', class: n ? 'has' : '', disabled: n ? null : true, 'aria-label': `قضيت ${PRAYER_NAMES[k]}`, onclick: () => openPayment(k) },
@@ -129,18 +144,18 @@ export function openQadaSheet(today = logicalToday(), edit = false) {
   let unsub = null;
   openSheet(edit ? 'عدد القضاء' : 'القضاء', (body) => {
     function render() {
-      const q = qada();
-      const total = qadaPrayersTotal();
+      const q = qada(today);
+      const total = Object.values(q.prayers).reduce((a,b)=>a+b,0);
       fill(body, [
-        h('p', { class: 'hint' }, edit ? 'إذا عليك صلوات من قبل، زيد عددها بـ+. وكل ما تقضي وحدة اضغط −.' : `عليك ${prayersText(total)}. صلّي اللي بتقدر عليه هلّق، وعلّم كل وحدة بـ−.`),
+        h('p', { class: 'hint' }, edit ? 'زيد بس القضاء القديم اللي مو محسوب ضمن الرصيد. اختار «قضيت» لتحديد التاريخ.' : `الرصيد ${total} · ${total - q.pending} مؤكدة و${q.pending} غير مسجّلة. اختار «قضيت» وحدّد التاريخ، أو صحّح الصلاة من سجلّها.`),
         h('div', { class: 'group fs-qada' }, QADA_PRAYERS.map((k) => {
           const n = q.prayers[k] || 0;
           return h('div', { class: 'fs-q' },
             h('span', { class: 'fs-qic' }, icon('mosque', 13)),
             h('span', { class: 'fs-qn' }, PRAYER_NAMES[k]),
-            h('button', { type: 'button', class: 'fs-pm minus', 'aria-label': 'قضيت ' + PRAYER_NAMES[k], disabled: n ? null : true, onclick: () => openPayment(k) }, icon('minus', 11)),
+            h('button', { type: 'button', class: 'fs-pm minus qp-pay', 'aria-label': 'قضيت ' + PRAYER_NAMES[k], disabled: n ? null : true, onclick: () => openPayment(k) }, 'قضيت'),
             h('b', { class: 'num' }, String(n)),
-            h('button', { type: 'button', class: 'fs-pm', 'aria-label': 'زيد', onclick: () => qadaAdd(k, 1, today) }, icon('plus', 11)));
+            h('button', { type: 'button', class: 'fs-pm', 'aria-label': 'زيد ' + PRAYER_NAMES[k], onclick: () => qadaAdd(k, 1, today) }, '+'));
         })),
       ]);
     }

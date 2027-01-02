@@ -170,7 +170,7 @@ export function approveRemoteReview() {
 export function dataWeight(d) {
   if (!d) return 0;
   const n = (o) => Object.keys(o || {}).length;
-  return (d.tasks?.length || 0) + (d.subjects?.length || 0) + (d.exams?.length||0) + (d.assignments?.length||0) + (d.series?.length || 0) + (d.books?.length || 0) + (d.habits?.length || 0)
+  return (d.tasks?.length || 0) + (d.subjects?.length || 0) + (d.exams?.length||0) + (d.assignments?.length||0) + (d.textMemory?.length||0) + (d.series?.length || 0) + (d.books?.length || 0) + (d.habits?.length || 0)
     + n(d.prayers?.log) + n(d.commitLog) + n(d.habitLog) + n(d.quran?.log) + (d.unitLog?.length || 0);
 }
 let running = null;

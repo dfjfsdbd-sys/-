@@ -4,7 +4,7 @@ import { store, uid, isBackup, backupPayload } from './store.js';
 import { kvGetStrict, kvSet } from './db.js';
 import { PRAYERS, PRAYER_NAMES, logicalToday } from './prayer.js';
 import { correctDay, settleDay, setPoints, habitEntryScore, PRAYERS_REQ } from './settlement.js';
-import { changePrayer, received, validDay } from './qada.js';
+import { changePrayer, received, validDay, prayerBalance } from './qada.js';
 import { clearPendingSync, driveCfg, approveRemoteReview } from './drive.js';
 import { POINTS } from './rewards.js';
 
@@ -191,7 +191,7 @@ function totals(s) {
     penalties: s.tasks.filter(t => t.link?.kind === 'penalty' && !t.done).length,
     tasks: s.tasks.filter(t => t.link?.kind !== 'penalty').length,
     fasts: s.qada.fasts || 0,
-    qada: Object.values(s.qada.prayers).reduce((a,b) => a + b, 0),
+    qada: Object.values(prayerBalance(s,logicalToday()).prayers).reduce((a,b) => a + b, 0),
   };
 }
 

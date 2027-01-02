@@ -34,6 +34,7 @@ import { markChanged, armDrive, driveCfg, onDriveChange } from './drive.js';
 import { maybeMorningPrompt } from './views/morning.js';
 import { renderRoutine, openRoutineItem, routineTab } from './views/routine.js';
 import { renderSleep } from './views/sleepview.js';
+import { renderTexts,textAdd } from './views/texts.js';
 import { renderHifz, hifzActions } from './views/hifz.js';
 import { renderProject, projectActions } from './views/projects.js';
 import { renderFasting } from './views/fasting.js';
@@ -62,6 +63,7 @@ const ROUTES = {
   'tracks/adhkar': { tab: 'tracks', parent: 'tracks/worship', title: 'الأذكار', render: renderAdhkarPage },
   'tracks/duas': { tab: 'tracks', parent: 'tracks/adhkar', title: 'الأدعية والعدّاد', render: renderDuas, actions: duasActions },
   'tracks/fasting': { tab: 'tracks', parent: 'tracks/worship', title: 'الصيام', render: renderFasting },
+  'tracks/texts': {tab:'tracks',parent:'tracks',title:'حفظ القصائد والنصوص',render:renderTexts,actions:textAdd},
   'tracks/hifz': { tab: 'tracks', parent: 'tracks/quran', title: 'حفظ القرآن', render: renderHifz, actions: hifzActions },
   'tracks/study': { tab: 'tracks', parent: 'tracks', title: 'الدراسة', render: renderStudy, actions: studyActions },
   'tracks/subject/:id': { tab: 'tracks', parent: 'tracks', title: 'المادة', render: renderSubject, actions: subjectActions },
@@ -190,6 +192,7 @@ function buildTabs() {
     class: 'nav-item', type: 'button', 'data-id': t.id,
     onclick: () => { haptic('tap'); if (current.key === t.id) window.scrollTo({ top: 0, behavior: 'smooth' }); else go(t.id); },
   }, icon(t.icon, 22), h('span', null, t.label))));
+  fabEl.replaceChildren(icon('plus',24));
   fabEl.addEventListener('click', () => {
     haptic('select');
     openCapture();

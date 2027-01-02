@@ -1,4 +1,4 @@
-import {h,icon,fill,openSheet,toast,confirmSheet} from '../ui.js';
+import {pickerField,currencyField,h,icon,fill,openSheet,toast,confirmSheet} from '../ui.js';
 import {store} from '../store.js';
 import {LEAVES,applyLeave,balances,policyFor,saveSchedule,scheduleAt,baseShift,startFromLeave} from '../shifts.js';
 import {daysBetween,monthLabel,shortDate,WEEKDAYS,parseISO,addDays,daysInMonth,time12} from '../dates.js';
@@ -8,7 +8,9 @@ const shift=()=>store.state.settings.shift;
 const btn=(label,onclick,cls='secondary')=>h('button',{type:'button',class:'btn block '+cls,onclick},label);
 const note=text=>h('p',{class:'wm-note'},text);
 const field=(title,input)=>h('label',{class:'field'},h('span',{class:'field-label'},title),input);
-const input=(type,value,attrs={})=>h('input',{type,value,...attrs});
+const input=(type,value,attrs={})=>type==='date'||type==='time'
+  ? pickerField(attrs.title,value,type) : h('input',{type,value,...attrs});
+const switchFor=(el,label)=>h('label',{class:'wm-pay'},h('span',{},label),h('span',{class:'switch'},el,h('i')));
 const warn=msg=>toast(msg,{kind:'warn'});
 const grid=(...items)=>h('div',{class:'wm-grid'},...items);
 const dayName=d=>WEEKDAYS[parseISO(d).getDay()];
@@ -59,16 +61,16 @@ export function openWorkMonth(month,today,refresh){
 }
 function editSchedule(month,today,refresh){
   const sh=shift(),r=scheduleAt(lastDay(month))||sh;
-  const from=input('date',month===today.slice(0,7)?today:month+'-01');
+  const from=input('date',month===today.slice(0,7)?today:month+'-01',{title:'يبدأ تطبيق التغيير من'});
   const enabled=input('checkbox','1',{checked:r.enabled||(!sh.periods&&!sh.start)});
-  const leave=input('date',r.leave?.date||from.value),time=input('time',r.leave?.time||'22:30');
+  const leave=input('date',r.leave?.date||from.value,{title:'تاريخ الطلعة'}),time=input('time',r.leave?.time||'22:30',{title:'وقت الطلعة'});
   const home=input('number',r.pattern[0].days),work=input('number',r.pattern[1].days);
   const hint=note('');
   function preview(){
     hint.textContent=enabled.checked&&leave.value&&time.value?'الطلعة '+dayName(leave.value)+' · أول يوم دوام '+shortDate(time.value>='15:00'?addDays(leave.value,1):leave.value):'تبقى الجداول السابقة محفوظة';
   }
   openSheet('إعدادات النوبة',(body,close)=>{
-    body.append(h('div',{class:'wm-panel',oninput:preview},field('تفعيل النوبات',enabled),field('يبدأ تطبيق التغيير من',from),
+    body.append(h('div',{class:'wm-panel',oninput:preview},switchFor(enabled,'تفعيل النوبات'),field('يبدأ تطبيق التغيير من',from),
       note('الأيام قبل تاريخ السريان بتضل على جدولها السابق.'),
       grid(field('تاريخ الطلعة',leave),field('وقت الطلعة',time)),grid(field('أيام الشغل',work),field('أيام البيت',home)),hint,
       btn('حفظ الجدول',async()=>{
@@ -84,15 +86,15 @@ function editSchedule(month,today,refresh){
   });
 }
 function editPolicy(year,refresh){
-  const p=policyFor(shift(),year),rate=input('number',p.rate??''),currency=input('text',p.currency,{maxlength:8});
+  const p=policyFor(shift(),year),rate=input('number',p.rate??''),currency=currencyField(p.currency);
   const limits={},paid={};
   openSheet('الإجازات والأجر · '+year,(body,close)=>{
     body.append(h('div',{class:'wm-panel'},grid(field('أجر يوم الدوام',rate),field('العملة',currency)),
       note('اترك العدد فارغًا للحد المفتوح. الأجر وحالة الدفع يُحفظان مع كل إجازة.'),
       Object.entries(LEAVES).map(([key,label])=>{
-        limits[key]=input('number',p.limits[key]??'');
+        limits[key]=input('number',p.limits[key]??'',{placeholder:'بلا حد',inputmode:'numeric'});
         paid[key]=input('checkbox','1',{checked:p.paid[key],disabled:key==='unpaid'});
-        return grid(field(label,limits[key]),field('مدفوعة',paid[key]));
+        return h('div',{class:'wm-quota'},field(label,limits[key]),key==='unpaid'?h('span',{class:'wm-fixed'},icon('minus',13),'يُخصم الأجر'):switchFor(paid[key],'مدفوعة'));
       }),btn('حفظ الرصيد',async()=>{
         const policy={rate:rate.value===''?null:Number(rate.value),currency:currency.value.trim(),limits:{},paid:{}};
         if(!policy.currency||policy.rate!==null&&(!Number.isFinite(policy.rate)||policy.rate<0))return warn('راجع الأجر والعملة');
@@ -108,9 +110,9 @@ function editPolicy(year,refresh){
 export function openLeaveSheet(start,onDone,suggested=''){
   const original=shift().overrides?.[start];
   let kind=original?.kind||(baseShift(start)?.kind==='home'?'work':'home');
-  const type=h('select',{'aria-label':'نوع الإجازة',value:original?.type||(suggested?'exam':'admin')},Object.entries(LEAVES).map(([k,v])=>h('option',{value:k},v)));
+  const type=pickerField('نوع الإجازة',original?.type||(suggested?'exam':'admin'),Object.entries(LEAVES).map(([value,label])=>({value,label})));
   const reason=input('text',original?.reason||suggested,{maxlength:80});
-  const date=input('date',start),until=input('date',start),hint=note('');
+  const date=input('date',start,{title:'من'}),until=input('date',start,{title:'حتى'}),hint=note('');
   const days=()=>{
     const list=[];if(!date.value||!until.value||daysBetween(date.value,until.value)>365)return [];
     for(let d=date.value;d&&d<=until.value&&list.length<367;d=addDays(d,1))if(baseShift(d)&&baseShift(d).kind!==kind)list.push(d);
@@ -144,8 +146,8 @@ export function openLeaveSheet(start,onDone,suggested=''){
       if(kind==='home'&&over&&!await confirmSheet('تجاوزت الرصيد','تسجيل الإجازة رغم تجاوز المسموح؟','تسجيل',{danger:false}))return;
       await commit(s=>{s.overrides=result.copy.overrides},close,onDone);
     };
-    date.onchange=()=>{until.value=date.value;preview()};
-    const mode=h('select',{value:kind,'aria-label':'تغيير الدوام',onchange:e=>{kind=e.target.value;type.disabled=kind==='work';preview()}},h('option',{value:'home'},'إجازة'),h('option',{value:'work'},'شغل إضافي'));
+    date.onchange=()=>{until.setValue(date.value);preview()};
+    const mode=pickerField('تغيير الدوام',kind,[{value:'home',label:'إجازة'},{value:'work',label:'شغل إضافي'}],v=>{kind=v;type.disabled=kind==='work';preview()});
     type.disabled=kind==='work';
     body.append(h('div',{class:'wm-panel',oninput:preview},grid(field('تغيير الدوام',mode),field('نوع الإجازة',type)),grid(field('من',date),field('حتى',until)),
       note('تُستثنى أيام الراحة تلقائيًا من الإجازة.'),field('السبب',reason),hint,btn('حفظ',save,''),

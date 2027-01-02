@@ -47,6 +47,7 @@ export function readQuranTo(day, toPage) {
   store.update((s) => {
     const q = s.quran;
     q.log[day] = q.log[day] || { pages: 0 };
+    q.log[day].planned ??= plannedPages(day,s);
     q.log[day].pages += pages;
     q.log[day].to = toPage;
     q.page = toPage + 1;
@@ -121,6 +122,19 @@ export function setKhatmaPlan({ mode = 'days', days = 7, perMonth = 4, fromStart
   });
 }
 export function clearKhatmaPlan() { store.update((s) => { s.quran.plan = null; }); }
+// حصة التاريخ من الخطة الأصلية، بلا تكرار المتأخرات.
+export function plannedPages(day, s=store.state) {
+  const q=s.quran, p=q.plan;
+  const fixed = Number(q.log?.[day]?.planned);
+  if (fixed > 0) return fixed;
+  if (p && day>=p.start && day<=p.end) {
+    const pages=TOTAL_PAGES-Math.max(1,Number(p.startPage)||1)+1;
+    const duration=Math.max(1,daysBetween(p.start,p.end)+1);
+    const i=daysBetween(p.start,day);
+    return Math.ceil((i+1)*pages/duration)-Math.ceil(i*pages/duration);
+  }
+  return Math.max(0,Number(s.settings.quranDaily) || 0);
+}
 export function wirdToday(today = logicalToday()) {
   const q = store.state.quran;
   const read = pagesReadOn(today);

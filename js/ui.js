@@ -1,6 +1,6 @@
 // أدوات الواجهة: إنشاء العناصر، الورقة المنزلقة، الإشعارات، الاهتزاز، النوافذ
 import { icon, badge } from './icons.js';
-import { MONTHS, WEEK_SHORT, WEEK_START, iso, parseISO, calendarToday, addMonths, monthLabel } from './dates.js';
+import { MONTHS, WEEK_SHORT, WEEK_START, iso, parseISO, calendarToday, addMonths, monthLabel, shortDate, time12 } from './dates.js';
 
 export { icon, badge };
 
@@ -340,7 +340,7 @@ export function empty(ic, text, action) {
 export function openPicker({ title, options, value, onPick }) {
   openSheet(title, (body, close) => {
     fill(body, [h('div', { class: 'rows sheet-rows pick-list' }, options.map((o) => h('button', {
-      class: 'row', type: 'button', 'aria-pressed': String(o.value === value),
+      class: 'row', type: 'button', 'data-choice':o.value, 'aria-pressed': String(o.value === value),
       onclick: () => { haptic('select'); onPick(o.value); close(); },
     },
     o.icon ? badge(o.icon, o.tint || 'slate', 36, o.image) : null,
@@ -355,6 +355,41 @@ export function selectButton({ value, options, onChange, title, placeholder = '�
     current?.icon ? badge(current.icon, current.tint || 'slate', 26, current.image) : (ic ? icon(ic, 18) : null),
     h('span', { class: current ? 'sb-val' : 'sb-val ph' }, current ? current.label : placeholder),
     icon('chevD', 18));
+}
+
+// حقل واحد للاختيارات والتواريخ والأوقات، يبقي النموذج مفتوحًا أثناء الاختيار.
+export function pickerField(title, value, choices, onChange, {allowEmpty=false}={}) {
+  const text = h('span',{class:'sb-val'});
+  const date = choices === 'date', time = choices === 'time';
+  const button = h('button',{type:'button',class:'select-btn app-choice','aria-label':title,
+    'aria-haspopup':'dialog',onclick:()=>{
+      const config = {title,value:button.value,allowEmpty,onPick:next=>{
+        button.setValue(next);
+        onChange?.(button.value);
+        button.dispatchEvent(new Event('input',{bubbles:true}));
+        button.dispatchEvent(new Event('change',{bubbles:true}));
+      }};
+      if(date) openDatePicker(config);
+      else if(time) openTimePicker(config);
+      else openPicker({...config,options:choices});
+    }},date||time?icon(date?'calCheck':'clock',15):null,text,icon('chevD',15));
+  button.setValue = val => {
+    button.value = val ?? '';
+    const label = date ? val && shortDate(val)+(val.slice(0,4)===String(new Date().getFullYear())?' '+val.slice(0,4):'')
+      : time ? val && time12(val) : choices.find(c=>c.value===button.value)?.label;
+    text.textContent = label || (time?'بلا وقت':date?'اختر التاريخ':'اختر');
+    text.classList.toggle('ph',!label);
+  };
+  button.setValue(value);
+  return button;
+}
+export function currencyField(value,onChange) {
+  const options = [{value:'$',label:'دولار أمريكي',sub:'USD · $'},
+    {value:'ل.س جديدة',label:'ليرة سورية جديدة'},{value:'ل.س',label:'ليرة سورية'},
+    {value:'€',label:'يورو'},{value:'₺',label:'ليرة تركية'},{value:'ر.س',label:'ريال سعودي'},
+    {value:'د.إ',label:'درهم إماراتي'},{value:'د.أ',label:'دينار أردني'}];
+  if(value && !options.some(o=>o.value===value))options.push({value,label:value});
+  return pickerField('العملة',value||'$',options,onChange);
 }
 
 const WEEK_ORDER = Array.from({ length: 7 }, (_, i) => (WEEK_START + i) % 7);
@@ -377,7 +412,7 @@ export function openDatePicker({ value, onPick, title = 'التاريخ', today 
         const ds = iso(new Date(y, m - 1, d));
         const mk = marks ? marks(ds) : null;
         cells.push(h('button', {
-          type: 'button', class: `cal-day${ds === value ? ' on' : ''}${ds === today ? ' today' : ''}${mk ? ` ${mk}` : ''}`,
+          type: 'button', 'data-day':ds, class: `cal-day${ds === value ? ' on' : ''}${ds === today ? ' today' : ''}${mk ? ` ${mk}` : ''}`,
           onclick: () => pick(ds),
         }, String(d)));
       }
@@ -417,6 +452,7 @@ export function openTimePicker({ value, onPick, title = 'الوقت', allowEmpty
         col('الساعة', () => hh, (v) => { hh = v; }, 1, 24),
         disp,
         col('الدقيقة', () => mm, (v) => { mm = v; }, 5, 60)),
+      h('div',{class:'chips tp-minutes'},[-1,1].map(n=>h('button',{type:'button',class:'chip',onclick:()=>{mm=(mm+n+60)%60;draw()}},n===1?'زِد دقيقة':'أنقص دقيقة'))),
       h('div', { class: 'chips', style: { justifyContent: 'center', margin: '6px 0 14px' } }, quick.map(([l, v]) => h('button', { type: 'button', class: 'chip', onclick: () => { [hh, mm] = v.split(':').map(Number); draw(); } }, l))),
       h('div', { class: 'two' },
         allowEmpty ? h('button', { type: 'button', class: 'btn secondary', onclick: () => { onPick(null); close(); } }, 'بلا وقت') : h('span'),

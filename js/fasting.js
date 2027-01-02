@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import { addDays, hijriParts, weekday, daysBetween, daysText, inDaysText } from './dates.js';
 import { logicalToday } from './prayer.js';
-import { recordPayment, dueDates } from './qada.js';
+import { recordPayment, dueDates, prayerBalance } from './qada.js';
 import { setPoints } from './settlement.js';
 import { validDay } from './qada.js';
 import { award } from './rewards.js';
@@ -136,7 +136,8 @@ export const monthFasts = (monthKey) => Object.keys(store.state.fasting?.log || 
 /* ---------- القضاء ---------- */
 export const QADA_PRAYERS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
 const qd = () => ({ prayers: { fajr: 0, dhuhr: 0, asr: 0, maghrib: 0, isha: 0 }, fasts: 0, log: [], ...(store.state.qada || {}) });
-export const qada = qd;
+// نكتب التعديلات على الرصيد الأصلي فقط حتى لا نكرّر الصلوات غير المسجلة.
+export const qada = (today = logicalToday()) => ({...qd(), ...prayerBalance(store.state,today)});
 export function qadaAdd(kind, delta, day = logicalToday()) {
   if (kind !== 'fast' && delta < 0) {
     const date = dueDates(store.state, kind, day)[0] || null;
@@ -156,11 +157,8 @@ export function unloggedAsk(today = logicalToday()) {
   if (!qadaAutoOn()) return null;
   const y = addDays(today, -1);
   if (store.state.qada?.asked?.[y]) return null;
-  const log = store.state.prayers.log || {};
-  let active = false;
-  for (let i = 1; i <= 8 && !active; i++) { const l = log[addDays(today, -i)]; if (l && QADA_PRAYERS.some((k) => l[k])) active = true; }
-  if (!active) return null;
-  const keys = QADA_PRAYERS.filter((k) => !log[y]?.[k]);
+  const balance = qada(today);
+  const keys = QADA_PRAYERS.filter(k => !store.state.prayers.log[y]?.[k] && balance.dates[k].includes(y));
   return keys.length ? { day: y, keys } : null;
 }
 export function markAsked(day) {
@@ -170,7 +168,7 @@ export function markAsked(day) {
     s.qada.asked = { ...Object.fromEntries(Object.entries(s.qada.asked || {}).filter(([d]) => d >= keep)), [day]: true };
   });
 }
-export const qadaPrayersTotal = () => Object.values(qd().prayers).reduce((a, b) => a + b, 0);
+export const qadaPrayersTotal = (today = logicalToday()) => Object.values(qada(today).prayers).reduce((a, b) => a + b, 0);
 export function qadaPlanText(today, ramadanDate) {
   const out = [];
   const p = qadaPrayersTotal();

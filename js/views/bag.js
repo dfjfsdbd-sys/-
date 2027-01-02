@@ -1,8 +1,8 @@
 // نافذة أغراض الشغل: بأقسام، بكميات «لكل يوم»، باقتراحات جاهزة، و«ناقصني» بتنقل الغرض للمشتريات
-import { h, icon, fill, openSheet, toast, haptic, openActions, openPicker } from '../ui.js';
+import { h, icon, fill, openSheet, toast, haptic, confirmSheet, openActions, openPicker } from '../ui.js';
 import { store } from '../store.js';
 import { logicalToday } from '../prayer.js';
-import { WEEKDAYS, parseISO, time12, countText, daysBetween, inDaysText } from '../dates.js';
+import { shortDate, WEEKDAYS, parseISO, time12, countText, daysBetween, inDaysText } from '../dates.js';
 import { addShop } from '../shopping.js';
 import {
   BAG_CATS, BAG_SUGG, bagState, leaveInfo, workDays, qtyOf, catOf, toggleBagItem, addBagItem, updateBagItem, removeBagItem, resetBagRun, bagInShop,
@@ -19,7 +19,7 @@ export function openBag(day = logicalToday()) {
   openSheet(null, (body, close) => {
     function render() {
       const st = bagState(day);
-      const shifts = Boolean(store.state.settings.shift?.enabled);
+      const shifts = !!st.firstWork;
       const input = h('input', { type: 'text', placeholder: 'غرض جديد (مثلاً: الأوراق)', onkeydown: (e) => { if (e.key === 'Enter') add(e.target.value); } });
       function add(v) {
         const it = addBagItem({ text: v, cat, perDay });
@@ -35,7 +35,7 @@ export function openBag(day = logicalToday()) {
         h('div', { class: 'bg-head' },
           h('span', { class: 'bg-ic' }, icon('suitcase-rolling', 17)),
           h('span', { class: 'bg-ht' }, h('b', null, st.c.name || 'أغراض الشغل'),
-            h('small', null, shifts ? [`نوبة ${countText(workDays(), ['يوم', 'يومين', 'أيام', 'يوم'])}`, leaveText(day)].filter(Boolean).join(' · ') : 'فعّل النوبات من الإعدادات مشان القائمة تطلع لحالها قبل كل نوبة')),
+            h('small', null, shifts ? [`نوبة ${countText(workDays(), ['يوم', 'يومين', 'أيام', 'يوم'])}`, 'تبدأ '+shortDate(st.key)].filter(Boolean).join(' · ') : 'فعّل النوبات من تخطيط الشهر مشان القائمة تطلع لحالها قبل كل نوبة')),
           st.total ? h('b', { class: 'bg-pc num' }, `${st.done} من ${st.total}`) : null,
           h('button', { type: 'button', class: 'icon-btn ghost', 'aria-label': 'إغلاق', onclick: () => close() }, icon('close', 18))),
         st.total ? h('span', { class: 'bg-bar' }, h('i', { style: { width: `${(st.done / st.total) * 100}%` } })) : null,
@@ -62,7 +62,7 @@ export function openBag(day = logicalToday()) {
           h('div', { class: 'bg-sugs' }, sugg.map((x) => h('button', { type: 'button', onclick: () => { addBagItem(x); haptic('select'); render(); } }, icon('plus', 9), x.text, x.perDay ? h('small', null, ` ×${workDays()}`) : null))),
         ] : null,
         st.total ? h('div', { class: 'bg-ft' },
-          h('button', { type: 'button', onclick: () => { resetBagRun(day); toast('صفّرنا التجهيز لهالنوبة'); render(); } }, icon('rotate-left', 11), 'صفّر التجهيز'),
+          h('button', { type: 'button', onclick: async () => { if(!await confirmSheet('تصفير تجهيز النوبة؟','تنشال علامات التجهيز من المهام والروتين لهالنوبة فقط.','صفّر'))return;resetBagRun(day); toast('صفّرنا التجهيز لهالنوبة'); render(); } }, icon('rotate-left', 11), 'صفّر التجهيز'),
           h('button', { type: 'button', class: 'y', onclick: () => close() }, st.done === st.total ? 'كله جاهز' : 'تمام')) : null,
       ]);
     }

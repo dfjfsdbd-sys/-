@@ -5,7 +5,6 @@ import { store,uid } from '../store.js';
 import { workStates,active,subjectFor,byDate,reconcile } from '../academics.js';
 import { liveSheet,openResult } from './semester.js';
 import { btn,box,head,hint,field,row,pair,actions,group,select,guardDraft,saveRecord,commitEdit,warn,assessmentFields,prepareAssessment } from './course.js';
-import { secTitle } from './components.js';
 import { openSubjectEdit } from './study.js';
 import { openShareExams } from './exams.js';
 
@@ -13,12 +12,7 @@ const get=id=>store.state.assignments.find(e=>e.id===id);
 const list=id=>store.state.assignments.filter(e=>id?e.subjectId===id:active(store.state,e)).sort(byDate);
 const due=e=>[shortDate(e.date),e.time?time12(e.time):'',e.place].filter(Boolean).join(' · ');
 const workRow=e=>row('tooth',subjectFor(store.state,e)?.name,e.title+' · '+due(e),()=>openWork(e.id),workStates[e.status],['ready','sent'].includes(e.status)?'good':'warn');
-export function workSection(){
-  const todo=list().filter(x=>x.status!=='sent');
-  return [secTitle('الأعمال والتكاليف',{ic:'clipboard-check',count:todo.length||null,
-    action:h('span',{class:'sec-acts'},btn('الكل',()=>openWorks(),'link-btn'),btn([icon('plus',15),'إضافة'],()=>openWorkEdit(),'link-btn'))}),
-    todo.length?box('group rows',todo.slice(0,2).map(workRow)):null];
-}
+export const openWorkCount=()=>list().filter(e=>e.status!=='sent').length;
 export function openWorks(sid){
   liveSheet('الأعمال والتكاليف',()=>{
     const items=list(sid);

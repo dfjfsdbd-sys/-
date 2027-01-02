@@ -1,4 +1,4 @@
-import { h, fill, openSheet, toast, haptic, confirmSheet, openDatePicker, icon } from '../ui.js';
+import { h, fill, openSheet, toast, haptic, confirmSheet, openDatePicker, pickerField, icon } from '../ui.js';
 import { store } from '../store.js';
 import { logicalToday, PRAYER_NAMES } from '../prayer.js';
 import { longDate } from '../dates.js';
@@ -20,13 +20,14 @@ async function reverse(payment, close) {
   } catch (e) { failure(e); }
 }
 
-export function openPayment(kind, payment = null) {
+export function openPayment(kind, payment = null, preferred = null) {
   const today = logicalToday();
   const dates = dueDates(store.state, kind, today);
   if (payment?.day) dates.push(payment.day);
+  if (payment?.paidDay) for (let i=dates.length-1;i>=0;i--) if(dates[i]>payment.paidDay) dates.splice(i,1);
   dates.sort();
   const free = undated(store.state, kind) + Number(!!payment?.debit && !payment.auto);
-  let chosen = payment ? payment.day : dates[0] || null;
+  let chosen = payment ? payment.day : (dates.includes(preferred) ? preferred : dates[0] || null);
   let busy = false;
   openSheet('قضاء ' + PRAYER_NAMES[kind], (body, close) => {
     async function save() {
@@ -47,19 +48,20 @@ export function openPayment(kind, payment = null) {
         const left = detail?.items?.filter(x => !x.ok && x.imp === 'essential').map(x => x.name);
         const msg = !chosen ? 'نقص رصيد القضاء بلا تعديل أي يوم' : detail?.v === 'done' ? 'اكتمل يوم ' + longDate(chosen)
           : left?.length ? 'تسجّل القضاء. باقي ' + left.join('، ') : 'تسجّل القضاء ليوم ' + longDate(chosen);
-        toast(msg, { action: payment ? 'تعديل التاريخ' : 'تراجع', duration: 6000,
+        toast(msg + ' · المتبقي من ' + PRAYER_NAMES[kind] + ' ' + (dueDates(store.state,kind,at).length + undated(store.state,kind)), { action: payment ? 'تعديل التاريخ' : 'تراجع', duration: 6000,
           onAction: () => payment ? openPayment(kind, result) : reverse(result) });
       } catch (err) { failure(err); busy = false; }
     }
     function draw() {
-      const select = h('select', { class: 'qada-date', 'aria-label': 'تاريخ الصلاة الفائتة', value: chosen || '',
-        onchange: e => { chosen = e.target.value || null; draw(); } },
-        [...new Set([...dates, ...(chosen ? [chosen] : [])])].sort().map(d =>
-          h('option', { value: d }, dateLabel(d) + (d === dates[0] && !payment ? ' · الأقدم' : ''))),
-        free ? h('option', { value: '' }, 'رصيد قديم بلا تاريخ') : null);
+      const options = [...new Set([...dates, ...(chosen ? [chosen] : [])])].sort().map(d => ({
+        value:d,label:dateLabel(d),sub:(d===dates[0] && !payment ? 'الأقدم · ' : '') +
+          (d===payment?.day ? 'التسجيل الحالي' : store.state.prayers.log[d]?.[kind]==='missed' ? 'فاتتني' : dates.includes(d) ? 'غير مسجّلة' : 'من الرصيد القديم')
+      }));
+      if (free) options.push({value:'',label:'رصيد قديم بلا تاريخ'});
+      const select = pickerField('تاريخ الصلاة الفائتة',chosen || '',options,v=>{chosen=v||null;draw()});
       fill(body, [
         h('p', { class: 'hint' }, payment ? 'سُجّل القضاء ' + new Date(payment.at).toLocaleString('ar-SY')
-          : dates.length ? 'اخترنا أقدم صلاة فائتة من نفس النوع. فيك تغيّرها قبل الحفظ.'
+          : dates.length ? (options.find(o=>o.value===chosen)?.sub || '') + ' · فيك تغيّر التاريخ قبل الحفظ.'
           : 'رصيد قديم بلا تاريخ. فيك تربطه بيوم معروف أو تنقص من العدّاد فقط.'),
         h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'تاريخ الصلاة الفائتة'), select),
         free ? button('ربط رصيد قديم بتاريخ آخر', () => openDatePicker({ value: chosen || today, today, title: 'تاريخ الفوات',

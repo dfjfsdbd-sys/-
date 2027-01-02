@@ -153,7 +153,7 @@ function bagCard(today) {
     h('button', { type: 'button', class: 'group mr-bag', onclick: () => openBag(today) },
       h('div', { class: 'mr-bgh' },
         h('span', { class: 'mr-ic' }, icon('suitcase-rolling', 16)),
-        h('span', { class: 'mr-t' }, h('b', null, bs.total ? `جهّزت ${bs.done} من ${bs.total}` : 'اعمل قائمة أغراضك'), h('small', null, leaveText(today) || 'بأقسام، والأغراض «لكل يوم» بتنحسب كميتها لحالها')),
+        h('span', { class: 'mr-t' }, h('b', null, bs.total ? `جهّزت ${bs.done} من ${bs.total}` : 'اعمل قائمة أغراضك'), h('small', null, bs.firstWork ? 'نوبة ' + bs.key : 'أغراض الشغل لكل نوبة')),
         bs.total ? h('b', { class: 'mr-pc num' }, `${Math.round(pct * 100)}٪`) : icon('chevL', 14)),
       bs.total ? h('span', { class: 'mr-bar' }, h('i', { style: { width: `${pct * 100}%` } })) : null),
   ];

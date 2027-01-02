@@ -1,4 +1,4 @@
-import { h,icon,fill,openSheet,segmented,toast,confirmSheet,pickImage } from '../ui.js';
+import { pickerField,currencyField,h,icon,fill,openSheet,segmented,toast,confirmSheet,pickImage } from '../ui.js';
 import { store,uid } from '../store.js';
 import { parts,section,number,rounded,fieldsFor,slotLabel,breakdown,report,validateCourse,reconcile,records,belongs,recordLabel,subjectFor,putRecord,isWork } from '../academics.js';
 
@@ -17,13 +17,18 @@ export function row(ic,t,sub,fn,pill,cls='accent'){
 }
 export function field(label,obj,key,type='text',onChange,placeholder=''){
   return h('label',{class:'field acad-field'},h('span',{class:'field-label'},label),
+    type==='date'||type==='time'?pickerField(label,obj[key],type,v=>{obj[key]=v||null;onChange?.()},{allowEmpty:type==='time'||key==='registered'}):
+    key==='currency'?currencyField(obj[key],v=>{obj[key]=v;onChange?.()}):
     h('input',{type,value:obj[key]??'',placeholder,'aria-label':label,oninput:ev=>{
       obj[key]=type==='number'?number(ev.target.value):ev.target.value;
       onChange?.();
     }}));
 }
 export const select=(label,values,value,change)=>h('label',{class:'field acad-field'},h('span',{class:'field-label'},label),
-  h('select',{value,'aria-label':label,onchange:ev=>change(ev.target.value)},Object.entries(values).map(([v,t])=>h('option',{value:v},t))));
+  pickerField(label,value,Object.entries(values).map(([value,label])=>{
+    const subject=store.state.subjects.find(s=>s.id===value);
+    return {value,label,...(subject?{icon:subject.icon||'grad',image:subject.cover||subject.image,tint:subject.color||'sky'}:{})};
+  }),change));
 export const actions=(close,save,title='حفظ')=>pair(btn('إلغاء',close),btn(title,save,'btn'));
 export function guardDraft(d){
   const initial=JSON.stringify(d);

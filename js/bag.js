@@ -2,7 +2,7 @@
 import { store, uid } from './store.js';
 import { addDays } from './dates.js';
 import { logicalToday } from './prayer.js';
-import { nextShiftStart,scheduleAt } from './shifts.js';
+import { nextShiftStart,scheduleAt, shiftOn } from './shifts.js';
 
 export const BAG_CATS = [
   { k: 'basic', name: 'الأساسيات', icon: 'id-card' },
@@ -32,13 +32,17 @@ export const workDays = () => Number((scheduleAt(logicalToday())?.pattern || [])
 export const qtyOf = (it) => (it.perDay ? workDays() : null);
 export const catOf = (it) => (BAG_CATS.some((c) => c.k === it.cat) ? it.cat : 'other');
 // كل نوبة شغل إلها تجهيزها: المفتاح أول يوم شغل جاي
-export const bagRunKey = (day = logicalToday()) => nextShiftStart(day, 'work') || day;
+// أثناء الدوام تظل القائمة للنوبة الجارية، حتى لو فُتحت بعد يومها الأول.
+export function bagRunKey(day = logicalToday()) {
+  const current=shiftOn(day);
+  return current?.kind==='work' ? addDays(day,-current.index) : nextShiftStart(day,'work') || day;
+}
 export function bagState(day = logicalToday()) {
   const c = bagList();
   const key = bagRunKey(day);
   const run = c.runs?.[key] || {};
   const items = c.items || [];
-  return { c, key, run, items, done: items.filter((i) => run[i.id]).length, total: items.length, firstWork: nextShiftStart(day, 'work') };
+  return { c, key, run, items, done: items.filter((i) => run[i.id]).length, total: items.length, firstWork: shiftOn(day) ? key : null };
 }
 // يوم الطلعة: آخر يوم بالبيت قبل أول يوم شغل
 export function leaveInfo(day = logicalToday()) {

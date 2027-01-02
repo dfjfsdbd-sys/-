@@ -1,7 +1,7 @@
 import { scheduled,byDate,termOf,records } from '../academics.js';
 import { courseFields,saveSubject,guardDraft,commitEdit } from './course.js';
-import { studyOptions,openGrades } from './semester.js';
-import { workSection,openWorkEdit,openWorks } from './assignments.js';
+import { liveSheet,studyOptions,openGrades } from './semester.js';
+import { openWorkCount,openWorkEdit,openWorks } from './assignments.js';
 // الدراسة: المواد ومحاضراتها، وجدول المذاكرات والامتحانات (تاريخ، محاضرات داخلة، جاهزيتك، وخطة مذاكرة)
 import { h, icon, badge, bar, ring, fill, openSheet, toast, haptic, chips, openDatePicker, openTimePicker, confirmSheet, pickImage, lowResCheck, empty, openActions, openReorder } from '../ui.js';
 import { store, uid } from '../store.js';
@@ -18,21 +18,36 @@ export { EXAM_KINDS, examsBetween, openExam, openExamEdit, openShareExams };
 const subjectById = (id) => store.state.subjects.find((x) => x.id === id);
 
 /* ---------- صفحة الدراسة ---------- */
+function upcomingExams(){
+  return store.state.exams.filter(e=>scheduled(store.state,e)).sort(byDate).map(examView);
+}
+function showExams(){
+  liveSheet('المذاكرات والامتحانات',()=>{
+    const exams=upcomingExams();
+    return [h('div',{class:'two'},
+      h('button',{class:'btn',type:'button',onclick:()=>openExamEdit(null)},icon('plus',16),'إضافة'),
+      h('button',{class:'btn secondary',type:'button',disabled:!exams.length,onclick:()=>openShareExams()},icon('share-nodes',15),'مشاركة')),
+      exams.length?h('div',{class:'exam-list'},exams.map(e=>examCard(e,logicalToday()))):
+        empty('calCheck','ما في مواعيد قادمة. أضف مذاكرة أو امتحان لتبدأ التخطيط.')];
+  });
+}
+function shortcut(ic,name,count,subtitle,color,onclick) {
+  return h('button',{type:'button',class:'study-shortcut',style:{'--c':color},onclick,'data-count':count},
+    h('span',{},icon(ic,21),h('b',{class:'num'},String(count))),h('strong',{},name),h('small',{},subtitle));
+}
 export function renderStudy(ctx) {
   const today = ctx.today;
   const subs = store.state.subjects.filter(x=>!x.archived);
-  const upcoming = store.state.exams.filter(e=>scheduled(store.state,e)).sort(byDate).map(examView);
+  const upcoming = upcomingExams(), works = openWorkCount();
   const overall = subs.length ? subs.reduce((a, s) => a + unitsProgress(s.lectures), 0) / subs.length : 0;
   const lectCount = subs.reduce((a, s) => a + (s.lectures?.length || 0), 0);
   return h('div', null,
     h('div', { class: 'study-hero' },
       ring(overall, 62, { stroke: 5, color: 'var(--sky)', label: `${Math.round(overall * 100)}%` }),
       h('div', null, h('strong', null, `${countText(subs.length, ['مادة وحدة', 'مادتين', 'مواد', 'مادة'])}، ${lectsText(lectCount)}`), h('small', null, upcoming.length ? `أقرب ${upcoming[0].kindLabel}: ${upcoming[0].subjectName} ${dayLabel(upcoming[0].date, today)}` : 'ما في امتحانات قريبة مسجّلة'))),
-    secTitle('المذاكرات والامتحانات', { ic: 'calCheck', count: upcoming.length || null, action: h('span', { class: 'sec-acts' },
-      upcoming.length ? h('button', { type: 'button', class: 'link-btn share-btn', onclick: () => openShareExams() }, icon('share-nodes', 13), 'شارك') : null,
-      h('button', { type: 'button', class: 'link-btn', onclick: () => openExamEdit(null) }, icon('plus', 16), 'إضافة')) }),
-    upcoming.length ? h('div', { class: 'exam-list' }, upcoming.map((e) => examCard(e, today))) : h('div', { class: 'group' }, h('div', { class: 'empty small' }, h('p', null, 'سجّل مذاكراتك وامتحاناتك بتواريخها والمحاضرات الداخلة فيها، والتطبيق بيوزّع عليك الدراسة.'), h('button', { type: 'button', class: 'btn', onclick: () => openExamEdit(null) }, icon('plus', 18), 'مذاكرة أو امتحان'))),
-    workSection(),
+    h('div',{class:'study-jumps'},
+      shortcut('calCheck','المذاكرات',upcoming.length,upcoming.length?'والاختبارات القادمة':'أضف امتحانًا أو مذاكرة','#65baf2',showExams),
+      shortcut('clipboard-check','التكاليف',works,works?'بانتظار التسليم':'أضف عملًا أو تكليفًا','#56ceb0',()=>openWorks())),
     secTitle('المواد', { ic: 'grad', count: subs.length, action: h('span', { class: 'sec-acts' },
       subs.length > 1 ? h('button', { type: 'button', class: 'link-btn', onclick: () => openSubjectsOrder() }, icon('arrow-down-up-across-line', 13), 'رتّب') : null,
       h('button', { type: 'button', class: 'link-btn', onclick: () => openSubjectEdit(null) }, icon('plus', 16), 'مادة')) }),

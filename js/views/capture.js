@@ -127,7 +127,7 @@ export function openTaskForm(id, preset = {}) {
         toast(`انضاف ${countText(n, ['غرض واحد', 'غرضين', 'أغراض', 'غرض'])} لـ«${SHOP_WHERE[f.shopWhere].title}»`);
       } }, icon('plus', 15), 'أضف');
       const label = () => { const n = lines().length; btn.lastChild.textContent = n ? `أضف ${countText(n, ['غرض واحد', 'غرضين', 'أغراض', 'غرض'])}` : 'أضف'; };
-      const area = h('textarea', { rows: 4, placeholder: 'كل غرض بسطر — متل:\nدوا غسيل\nمعجون أسنان', 'data-autofocus': true, oninput: (e) => { f.shopText = e.target.value; label(); } }, f.shopText || '');
+      const area = h('textarea', { rows: 4, placeholder: 'كل غرض بسطر — متل:\nدوا غسيل\nمعجون أسنان', oninput: (e) => { f.shopText = e.target.value; label(); } }, f.shopText || '');
       const where = h('div', { class: 'shop-where' }, Object.entries(SHOP_WHERE).map(([k, w]) => h('button', { type: 'button', class: f.shopWhere === k ? 'on' : '', onclick: () => { f.shopWhere = k; haptic('select'); [...where.children].forEach((b, i) => b.classList.toggle('on', Object.keys(SHOP_WHERE)[i] === k)); hint.textContent = whereHint(k); } }, icon(w.icon, 15), w.name)));
       const whereHint = (k) => (k === 'home' ? 'بتطلع بصفحة المهام وإنت بالبيت' : k === 'work' ? `بتطلع وإنت بالشغل، وقبل الشغل بيومين` : 'بتطلع كل يوم لحد ما تشتريها');
       const hint = h('p', { class: 'field-hint', style: { marginTop: '6px' } }, whereHint(f.shopWhere));
@@ -176,7 +176,6 @@ export function openTaskForm(id, preset = {}) {
       if (multi && dist === 'next' && hasUnits()) return null;
       const input = h('input', {
         type: 'text', value: f.title, placeholder: f.type === 'general' ? 'ماذا تريد أن تنجز؟ (مثلاً: بكرة الساعة 10 تحليل دم)' : 'اختر من القائمة أعلاه أو اكتب اسماً',
-        'data-autofocus': f.type === 'general' && !editing ? true : null,
         oninput: (e) => {
           f.title = e.target.value; titleTouched = true;
           if (f.type === 'general' && !editing) {

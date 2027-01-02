@@ -12,12 +12,12 @@ import { secTitle } from './components.js';
 import { award, POINTS } from '../rewards.js';
 import { invalidateDay } from '../commit.js';
 import { hifzToday, hifzStats } from '../hifz.js';
-import { sunnahOn, toggleSunnahSlot, rakaatOn, fastInfo, upcomingFasts, qada, qadaPrayersTotal } from '../fasting.js';
+import { sunnahOn, toggleSunnahSlot, rakaatOn, fastInfo, upcomingFasts, qada } from '../fasting.js';
 import { openPayment } from './qada.js';
 import { received } from '../qada.js';
-import { openCounter } from './duas.js';
+import { showDuas, openCounter } from './duas.js';
 import { khatmaPlanCard } from './khatma.js';
-import { askCard, prayersText, slotsFor } from './prayers.js';
+import { openQadaSheet, askCard, prayersText, slotsFor } from './prayers.js';
 import { renderHifz, hifzActions } from './hifz.js';
 import { KH_LEVELS, khushuOn, khushuSunnahOn, khushuOf, setKhushu } from '../khushu.js';
 
@@ -52,7 +52,8 @@ export function renderWorship(ctx) {
   const jm = PRAYERS.filter((k) => prayerOn(today, k) === 'jamaah').length;
   const np = nextPrayer();
   const rk = rakaatOn(today);
-  const qn = qadaPrayersTotal();
+  const prayerDebt=qada(today);
+  const qn = Object.values(prayerDebt.prayers).reduce((a,b)=>a+b,0);
   const a = adhanFor(today);
   root.append(h('div', { class: 'wp-sec', style: { '--c': '#35b791' }, ...tapCard(() => ctx.open('tracks/prayers')) },
     secHead('mosque', 'الصلوات والسنن', [jm ? `${prayersText(jm)} بالجامع اليوم` : `${prayersDone(today)} من 5 اليوم`, np?.key ? `الجاي ${PRAYER_NAMES[np.key]} ${time12(np.time)}` : null].filter(Boolean).join(' · ')),
@@ -66,7 +67,7 @@ export function renderWorship(ctx) {
     })),
     h('div', { class: 'wp-foot' },
       h('span', { class: 'wp-mini' }, h('span', null, 'الرواتب'), h('span', { class: 'wp-bar' }, h('i', { style: { width: `${Math.min(100, (rk / 12) * 100)}%` } })), h('b', { class: 'num' }, `${rk}/12`)),
-      qn ? h('span', { class: 'pill bad' }, icon('rotate-left', 10), `قضاء ${qn}`) : null)));
+      qn ? h('button', { type:'button', class:'pill bad', onclick:stop(()=>openQadaSheet(today)) }, icon('rotate-left', 10), 'قضاء '+qn+(prayerDebt.pending?' · منها '+prayerDebt.pending+' للمراجعة':'')) : null)));
 
   // القرآن: القراءة والختمات والحفظ
   const qs = quranStats(today);
@@ -120,7 +121,7 @@ export function renderAdhkarPage(ctx) {
   return h('div', null,
     secTitle('الأذكار', { ic: 'beads', action: h('span', { class: 'sec-acts' },
       h('button', { type: 'button', class: 'link-btn', onclick: () => openCounter() }, icon('beads', 14), 'العدّاد'),
-      h('button', { type: 'button', class: 'link-btn', onclick: () => ctx.open('tracks/duas') }, icon('hands-praying', 14), 'الأدعية')) }),
+      h('button', { type: 'button', class: 'link-btn', onclick: () => showDuas(ctx) }, icon('hands-praying', 14), 'الأدعية')) }),
     h('div', { class: 'group rows' }, allAdhkarLists().map((l) => {
       const st = adhkarSettings(l.id);
       const d = adhkarDone(today, l.id), pr=adhkarProgress(today,l.id);
@@ -218,7 +219,7 @@ export function openPrayerSheet(day, key) {
             h('div', { class: 'wp-qr' },
               h('span', { class: 'wp-qri' }, icon('rotate-left', 13)),
               h('span', { class: 'ps2-in' }, h('b', null, `قضاء ${PRAYER_NAMES[key]}`), h('small', null, qn ? `عليك ${prayersText(qn)} — صلّيها بعد الفرض` : 'سجّل قضاء الصلاة الفائتة')),
-              h('button', { type: 'button', class: 'wp-qrb', onclick: () => openPayment(key) }, 'قضيت وحدة'))) : null,
+              h('button', { type: 'button', class: 'wp-qrb', onclick: () => openPayment(key, null, day < today && (!st || st === 'missed') ? day : null) }, day < today && (!st || st === 'missed') ? 'قضيت هالصلاة' : 'قضيت وحدة'))) : null,
           after.map((sl) => slotCard(sl, false))),
         slots.length || rk ? h('div', { class: 'ps2-prog' }, h('span', null, 'الرواتب اليوم'), h('span', { class: 'ps2-bar' }, h('i', { style: { width: `${Math.min(100, (rk / 12) * 100)}%` } })), h('b', { class: 'num' }, `${rk} من 12`)) : null,
         rk < 12 ? h('div', { class: 'ps2-hd' }, icon('quote-right', 12), h('span', null, '«من صلّى اثنتي عشرة ركعة في يوم وليلة بُني له بهنّ بيت في الجنة» — رواه مسلم')) : h('div', { class: 'ps2-hd ok' }, icon('house', 12), h('span', null, 'كمّلت الرواتب الـ12 اليوم — بُني لك بيت في الجنة بإذن الله')),

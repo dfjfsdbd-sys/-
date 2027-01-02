@@ -1,5 +1,5 @@
 // العادات والسلوك: تقييم يومي بالنسبة، سلسلة الالتزام، والإعدادات (أساسية/ثانوية، يومية/أسبوعية)
-import { h, icon, badge, fill, openSheet, toast, haptic, chips, toggleRow, confirmSheet, segmented, empty } from '../ui.js';
+import { pickerField, h, icon, badge, fill, openSheet, toast, haptic, chips, toggleRow, confirmSheet, segmented, empty } from '../ui.js';
 import { store } from '../store.js';
 import { logicalToday } from '../prayer.js';
 import { addDays, dayLabel, daysText, WEEK_SHORT, parseISO } from '../dates.js';
@@ -85,7 +85,7 @@ export function openHabitEdit(id) {
         d.measured ? h('div', { class: 'three' },
           h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'الحد'), h('input', { type: 'number', value: d.limit || '', oninput: (e) => { d.limit = Number(e.target.value); } })),
           h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'الوحدة'), h('input', { type: 'text', value: d.unit || '', placeholder: 'ساعة', oninput: (e) => { d.unit = e.target.value; } })),
-          h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'الاتجاه'), h('select', { onchange: (e) => { d.direction = e.target.value; } }, h('option', { value: 'atMost', selected: d.direction !== 'atLeast' ? true : null }, 'لا يزيد'), h('option', { value: 'atLeast', selected: d.direction === 'atLeast' ? true : null }, 'لا يقل')))) : null,
+          h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'الاتجاه'), pickerField('الاتجاه',d.direction||'atMost',[{value:'atMost',label:'لا يزيد'},{value:'atLeast',label:'لا يقل'}],v=>{d.direction=v}))) : null,
         h('label', { class: 'field' }, h('span', { class: 'field-label' }, 'ملاحظة (اختياري)'), h('input', { type: 'text', value: d.note || '', placeholder: 'متل: ترفيه 4 ساعات بالحد الأقصى', oninput: (e) => { d.note = e.target.value; } })),
         h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'القسم'), chips(Object.entries(GROUPS).map(([v, l]) => ({ value: v, label: l })), d.group, (v) => { d.group = v; render(); })),
         h('div', { class: 'field' }, h('span', { class: 'field-label' }, 'التكرار'), chips([{ value: 'daily', label: 'كل يوم' }, { value: 'weekly', label: 'عدد مرات بالأسبوع' }], d.rhythm?.type || 'daily', (v) => { d.rhythm = v === 'weekly' ? { type: 'weekly', times: d.rhythm?.times || 3 } : { type: 'daily' }; render(); })),
